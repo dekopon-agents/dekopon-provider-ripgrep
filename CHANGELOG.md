@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.2] - 2026-12-06
+
+- Update the SDK and test harness to Dekopon 0.106.0 and patched Wasmtime.
+
 ## [0.6.1] - 2026-10-08
 
 - Pin the published provider SDK, testkit, broker host, and carried Dekopon crates to 0.36.0;
