@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "dekopon-ripgrep-provider"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "clap",
  "dekopon-broker-host",
