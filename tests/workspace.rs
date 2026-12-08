@@ -253,3 +253,27 @@ fn a_file_over_the_search_limit_is_an_error_naming_it_and_the_walk_goes_on() {
         "rg: h/a.txt: a line, or a -U file, exceeds the 1 MiB search limit\n"
     );
 }
+
+#[test]
+fn files_with_matches_under_invert_prints_each_path_once() {
+    let mut big = b"{\n".to_vec();
+    while big.len() < 200_000 {
+        big.extend_from_slice(b"other line\n");
+    }
+    let tree = Tree::new(&[
+        ("m/a.txt", b"{\nfoo\n"),
+        ("m/b.txt", b"needle\n"),
+        ("m/big.txt", &big),
+    ]);
+    for (words, expected) in [
+        (&["-l", "-v", "needle", "m/a.txt"][..], "m/a.txt\n"),
+        (&["-l", "-v", "needle", "m/big.txt"], "m/big.txt\n"),
+        (&["-v", "-l", "needle", "m"], "m/a.txt\nm/big.txt\n"),
+    ] {
+        assert_eq!(
+            rg(&tree, words),
+            (expected.to_owned(), String::new(), 0),
+            "{words:?}"
+        );
+    }
+}

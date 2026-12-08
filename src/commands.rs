@@ -1,4 +1,3 @@
-//! The `rg` command word: ripgrep's command line over piped stdin or workspace paths.
 use crate::input::{MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, WorkspaceInput};
 use crate::{RipgrepProvider, Search, SearchWorkspace};
 use clap::Parser;

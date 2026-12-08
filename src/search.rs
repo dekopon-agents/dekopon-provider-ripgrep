@@ -186,10 +186,10 @@ fn build_matcher(query: &Query<'_>) -> Result<RegexMatcher, SearchError> {
         .map_err(|_| error::invalid_pattern())
 }
 fn build_searcher(query: &Query<'_>) -> Searcher {
-    let context = if query.files_with_matches {
-        Default::default()
+    let (context, max_matches) = if query.files_with_matches {
+        (Default::default(), Some(1))
     } else {
-        query.context
+        (query.context, query.max_results.map(|max| max as u64))
     };
     SearcherBuilder::new()
         .line_terminator(LineTerminator::byte(b'\n'))
@@ -199,7 +199,7 @@ fn build_searcher(query: &Query<'_>) -> Searcher {
         .after_context(context.after)
         .passthru(false)
         .line_number(query.line_number)
-        .max_matches(query.max_results.map(|max| max as u64))
+        .max_matches(max_matches)
         .heap_limit(Some(1024 * 1024))
         .memory_map(MmapChoice::never())
         .binary_detection(BinaryDetection::none())

@@ -49,7 +49,8 @@ reviewed component digest and keep its Wasmtime compilation cache owner-writable
 ## JSON proposal and stream boundary
 
 The SDK parses `input-json` into the closed typed schema; malformed JSON, unknown properties,
-invalid ranges and incompatible options are rejected. The only required member is `pattern`.
+invalid ranges and incompatible options are rejected. The only required member is `pattern`,
+plus `paths` for `ripgrep.search-workspace`.
 The proposal is bounded separately from stdin. Duplicate JSON object keys retain the last value
 after parsing; producers must emit unique keys. No JSON result envelope is returned.
 
@@ -62,8 +63,10 @@ bounds regex nesting to 64, program size to 4 MiB, DFA cache to 2 MiB, and patte
 look-around and backreferences are unavailable. Context is bounded to eight lines per side,
 `max_results` to 1–1,000 matches as ripgrep `-m` counts them (matching lines, or under `-U`
 possibly each occurrence). The searcher heap limit is 1 MiB: long records fail cleanly.
-**Multiline `-U` reads at most 1 MiB of stdin, or of each file, and fails above it** because
-cross-line matching needs the whole input, as with ripgrep's multiline mode. Over-limit search exits
+**When the `-U` pattern can match a newline, multiline search reads at most 1 MiB of stdin, or of
+each file, and fails above it** because cross-line matching needs the whole input, as with
+ripgrep's multiline mode. A `-U` pattern that cannot match a newline is searched line by line under
+the 1 MiB line limit, reads past 1 MiB, and prints what native rg prints. Over-limit search exits
 2 with a bounded stderr message naming at most the workspace path and the limit; it never emits
 input or a JSON envelope as an error.
 

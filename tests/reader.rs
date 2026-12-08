@@ -214,3 +214,12 @@ fn multiline_limit_keeps_the_whole_trailing_context() {
         assert_eq!(out, expected);
     }
 }
+
+#[test]
+fn files_with_matches_under_invert_prints_stdin_once() {
+    let (status, out) = search(
+        json!({"pattern":"needle","invert":true,"files_with_matches":true}),
+        b"{\nfoo\nneedle\nbar\n",
+    );
+    assert_eq!((status, out.as_slice()), (0, &b"<stdin>\n"[..]));
+}

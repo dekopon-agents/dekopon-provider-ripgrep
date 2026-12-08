@@ -1,7 +1,3 @@
-//! A streaming ripgrep provider over piped stdin, or read-only over the conversation's workspace
-//! through `dekopon:storage/workspace`. No WASI, network or write grants. The SDK's stdio import
-//! is mandatory; fuel, memory, time and workspace reads remain host limits.
-
 mod commands;
 mod error;
 mod input;
