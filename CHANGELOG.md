@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.3] - 2026-12-08
+
+### Fixed
+
+- `rg` prints context separators, drains trailing context after the `-m` result limit so a capped search still shows the lines around its last match, and exits 2 when the search fails.
+
+### Changed
+
+- Bump serde_json to 1.0.157 to clear RUSTSEC-2026-0649, -0650 and -0659.
+- Keep release tooling on the current shared workflow revision.
+
 ## [0.6.2] - 2026-12-06
 
 - Update the SDK and test harness to Dekopon 0.106.0 and patched Wasmtime.
