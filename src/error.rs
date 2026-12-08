@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 
 use dekopon_provider_sdk::provider::{Code, Failure};
@@ -6,12 +7,12 @@ use dekopon_provider_sdk::provider::{Code, Failure};
 #[derive(Debug)]
 pub struct SearchError {
     code: Code,
-    message: &'static str,
+    message: Cow<'static, str>,
 }
 
 impl fmt::Display for SearchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.message)
+        f.write_str(&self.message)
     }
 }
 
@@ -24,41 +25,52 @@ impl Failure for SearchError {
 pub(crate) fn invalid_input() -> SearchError {
     SearchError {
         code: Code::INVALID_INPUT,
-        message: "input does not match the closed ripgrep.search schema or option limits",
+        message: Cow::Borrowed("input does not match the closed schema or option limits"),
     }
 }
 
 pub(crate) fn invalid_options() -> SearchError {
     SearchError {
         code: Code::USAGE,
-        message: "the requested search option combination is not supported",
+        message: Cow::Borrowed("the requested search option combination is not supported"),
     }
 }
 
 pub(crate) fn invalid_pattern() -> SearchError {
     SearchError {
         code: Code::USAGE,
-        message: "pattern is invalid or exceeds the configured regex complexity limits",
+        message: Cow::Borrowed(
+            "pattern is invalid or exceeds the configured regex complexity limits",
+        ),
     }
 }
 
 pub(crate) fn no_input() -> SearchError {
     SearchError {
         code: Code::USAGE,
-        message: "rg requires nonempty piped stdin",
+        message: Cow::Borrowed("rg requires nonempty piped stdin"),
     }
 }
 
 pub(crate) fn no_match() -> SearchError {
     SearchError {
         code: Code::new("no-match"),
-        message: "",
+        message: Cow::Borrowed(""),
     }
 }
 
 pub(crate) fn search_failed() -> SearchError {
     SearchError {
         code: Code::new("search-failed").exiting(2),
-        message: "search failed: stdin record or multiline input exceeds the 1 MiB search limit, or a reader failed",
+        message: Cow::Borrowed(
+            "search failed: stdin record or multiline input exceeds the 1 MiB search limit, or a reader failed",
+        ),
+    }
+}
+
+pub(crate) fn paths_failed(errors: Vec<String>) -> SearchError {
+    SearchError {
+        code: Code::new("search-failed").exiting(2),
+        message: Cow::Owned(errors.join("\n")),
     }
 }

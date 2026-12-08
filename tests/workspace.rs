@@ -1,0 +1,255 @@
+use dekopon_provider_sdk::CommandRunOutcome;
+use dekopon_provider_sdk::provider::workspace::{
+    DirEntry, EntryKind, EntryStat, Failure, Listing, StorageError,
+};
+use dekopon_provider_sdk::provider::{self, Failure as _};
+use dekopon_ripgrep_provider::{Pool, RipgrepProvider, WorkspaceInput, search};
+use std::collections::BTreeMap;
+
+const PAGE: usize = 2;
+
+struct Tree(BTreeMap<String, Vec<u8>>);
+
+impl Tree {
+    fn new(files: &[(&str, &[u8])]) -> Self {
+        Self(
+            files
+                .iter()
+                .map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec()))
+                .collect(),
+        )
+    }
+    fn reference() -> Self {
+        Self(
+            reference()["files"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(path, text)| (path.clone(), text.as_str().unwrap().as_bytes().to_vec()))
+                .collect(),
+        )
+    }
+    fn key(raw: &str) -> Result<String, StorageError> {
+        let trimmed = raw.strip_prefix('/').unwrap_or(raw);
+        let trimmed = trimmed.strip_suffix('/').unwrap_or(trimmed);
+        if !trimmed.is_empty()
+            && trimmed
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(failed(raw, Failure::InvalidPath));
+        }
+        Ok(trimmed.to_owned())
+    }
+    fn is_dir(&self, key: &str) -> bool {
+        key.is_empty()
+            || self
+                .0
+                .keys()
+                .any(|path| path.starts_with(&format!("{key}/")))
+    }
+}
+
+fn failed(path: &str, failure: Failure) -> StorageError {
+    StorageError {
+        path: path.to_owned(),
+        failure,
+    }
+}
+
+impl Pool for Tree {
+    type File = Vec<u8>;
+    fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
+        let key = Self::key(path)?;
+        match self.0.get(&key) {
+            Some(bytes) => Ok(bytes.clone()),
+            None if self.is_dir(&key) => Err(failed(path, Failure::IsADirectory)),
+            None => Err(failed(path, Failure::NotFound)),
+        }
+    }
+    fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
+        let start = usize::try_from(offset).unwrap().min(file.len());
+        let end = (start + usize::try_from(max).unwrap()).min(file.len());
+        Ok(file[start..end].to_vec())
+    }
+    fn list(&self, dir: &str, cursor: Option<&str>) -> Result<Listing, StorageError> {
+        let key = Self::key(dir)?;
+        if self.0.contains_key(&key) {
+            return Err(failed(dir, Failure::NotADirectory));
+        }
+        if !self.is_dir(&key) {
+            return Err(failed(dir, Failure::NotFound));
+        }
+        let prefix = if key.is_empty() {
+            String::new()
+        } else {
+            format!("{key}/")
+        };
+        let mut children = BTreeMap::new();
+        for path in self.0.keys() {
+            if let Some(rest) = path.strip_prefix(&prefix) {
+                let (name, kind) = match rest.split_once('/') {
+                    Some((name, _)) => (name, EntryKind::Directory),
+                    None => (rest, EntryKind::File),
+                };
+                children.insert(name.to_owned(), kind);
+            }
+        }
+        let mut entries = children
+            .into_iter()
+            .filter(|(name, _)| cursor.is_none_or(|after| name.as_str() > after))
+            .map(|(name, kind)| DirEntry {
+                name,
+                stat: EntryStat {
+                    kind,
+                    size: 0,
+                    modified_ms: 0,
+                },
+            })
+            .take(PAGE + 1)
+            .collect::<Vec<_>>();
+        let more = entries.len() > PAGE;
+        entries.truncate(PAGE);
+        Ok(Listing {
+            next_cursor: more.then(|| entries[PAGE - 1].name.clone()),
+            entries,
+        })
+    }
+}
+
+fn rg(tree: &Tree, words: &[&str]) -> (String, String, u8) {
+    let argv = words
+        .iter()
+        .map(|word| (*word).to_owned())
+        .collect::<Vec<_>>();
+    let CommandRunOutcome::Proposed {
+        capability, input, ..
+    } = provider::command::<RipgrepProvider>(&argv, false)
+    else {
+        panic!("{words:?}: expected a proposal")
+    };
+    assert_eq!(capability.as_str(), "ripgrep.search-workspace", "{words:?}");
+    let input: WorkspaceInput = serde_json::from_value(input).unwrap();
+    let mut out = Vec::new();
+    let (stderr, status) = match search(&input, tree, &mut out) {
+        Ok(()) => (String::new(), 0),
+        Err(error) => (format!("{error}\n"), error.code().status().get()),
+    };
+    (String::from_utf8(out).unwrap(), stderr, status)
+}
+
+fn reference() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reference-tree.json")).unwrap()
+}
+
+#[test]
+fn every_native_reference_row_matches_byte_for_byte() {
+    let tree = Tree::reference();
+    let reference = reference();
+    for row in reference["rows"].as_array().unwrap() {
+        let words = row["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|word| word.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let (out, stderr, code) = rg(&tree, &words);
+        assert_eq!(
+            (out.as_str(), u64::from(code)),
+            (
+                row["stdout"].as_str().unwrap(),
+                row["status"].as_u64().unwrap()
+            ),
+            "rg {words:?}: {stderr}"
+        );
+        if let Some(expected) = row.get("stderr") {
+            assert_eq!(stderr, expected.as_str().unwrap(), "rg {words:?}");
+        }
+    }
+}
+
+#[test]
+fn no_ignore_file_is_read() {
+    let (out, _, status) = rg(&Tree::reference(), &["needle", "."]);
+    assert_eq!(status, 0);
+    assert!(out.starts_with("./docs/noeol.md:needle noeol\n"), "{out}");
+}
+
+#[test]
+fn a_late_nul_in_a_walked_file_prints_rg_warning_line_and_an_early_one_skips_it() {
+    let mut late = b"needle first\n".to_vec();
+    late.extend_from_slice(&[b'x'; 79]);
+    late.push(b'\n');
+    while late.len() < 70_014 {
+        late.extend_from_slice(&[b'y'; 99]);
+        late.push(b'\n');
+    }
+    late.truncate(70_014);
+    late.extend_from_slice(b"\0needle after\n");
+    let tree = Tree::new(&[
+        ("w/early.txt", b"a\0b\nneedle early\n"),
+        ("w/late.txt", &late),
+        ("w/ok.txt", b"needle ok\n"),
+    ]);
+    let warning = "(found \"\\0\" byte around offset 70014)\n";
+    assert_eq!(
+        rg(&tree, &["needle", "w"]),
+        (
+            format!(
+                "w/late.txt:needle first\nw/late.txt: WARNING: stopped searching binary file after match {warning}w/ok.txt:needle ok\n"
+            ),
+            String::new(),
+            0
+        )
+    );
+    assert_eq!(
+        rg(&tree, &["needle", "w/late.txt"]),
+        (
+            format!("needle first\nbinary file matches {warning}"),
+            String::new(),
+            0
+        )
+    );
+    assert_eq!(
+        rg(&tree, &["needle", "w/early.txt"]).0,
+        "binary file matches (found \"\\0\" byte around offset 1)\n"
+    );
+}
+
+#[test]
+fn a_path_outside_the_pool_is_refused_with_status_two() {
+    let (out, stderr, status) = rg(&Tree::reference(), &["needle", "../x"]);
+    assert_eq!((out.as_str(), status), ("", 2));
+    assert_eq!(stderr, "rg: ../x: invalid-path\n");
+}
+
+#[test]
+fn reads_stitch_across_host_slices() {
+    let mut big = Vec::new();
+    while big.len() < 262_100 {
+        big.extend_from_slice(&[b'y'; 99]);
+        big.push(b'\n');
+    }
+    let line = big.iter().filter(|&&byte| byte == b'\n').count() + 1;
+    let needle = format!("some needle across the 256 KiB read {}", "q".repeat(60));
+    assert!(big.len() < 262_144 && big.len() + needle.len() > 262_144);
+    big.extend_from_slice(needle.as_bytes());
+    big.extend_from_slice(b"\nz");
+    let tree = Tree::new(&[("big/x.txt", &big)]);
+    let (out, _, status) = rg(&tree, &["-n", "needle", "big"]);
+    assert_eq!(status, 0);
+    assert_eq!(out, format!("big/x.txt:{line}:{needle}\n"));
+}
+
+#[test]
+fn a_file_over_the_search_limit_is_an_error_naming_it_and_the_walk_goes_on() {
+    let mut long = vec![b'x'; 1_100_000];
+    long.push(b'\n');
+    let tree = Tree::new(&[("h/a.txt", &long), ("h/b.txt", b"needle\n")]);
+    let (out, stderr, status) = rg(&tree, &["needle", "h"]);
+    assert_eq!((out.as_str(), status), ("h/b.txt:needle\n", 2));
+    assert_eq!(
+        stderr,
+        "rg: h/a.txt: a line, or a -U file, exceeds the 1 MiB search limit\n"
+    );
+}

@@ -1,19 +1,43 @@
 # Dekopon ripgrep provider
 
-`ripgrep.search` is a Low-risk, read-only, idempotent typed capability. It searches **only piped stdin**, using the Rust `grep-regex` and `grep-searcher` reader interface. It neither opens paths nor has filesystem, network, storage, or subprocess grants. Matches and requested context are emitted as human-readable text lines to stdout as the reader advances, with a `--` line between non-adjacent context groups as in rg; no JSON results or virtual documents are accepted.
+Two Low-risk, read-only, idempotent typed capabilities share Rust's `grep-regex` and `grep-searcher` reader interface and stream text lines to stdout as the reader advances, with a `--` line between non-adjacent context groups as in rg; no JSON results or virtual documents are accepted.
 
-The closed capability input is:
+- `ripgrep.search` searches **only piped stdin**. It imports nothing beyond stdio and needs no grant.
+- `ripgrep.search-workspace` searches files and directories in the conversation's workspace pool, read through `dekopon:storage/workspace` only. It never writes, and the broker must grant it the workspace read-only.
+
+The closed `ripgrep.search` input is:
 
 ```json
-{"pattern":"needle","mode":"regex","case":"sensitive","word":false,"line":false,"multiline":false,"invert":false,"context":{"before":0,"after":0},"max_results":100}
+{"pattern":"needle","mode":"regex","case":"sensitive","word":false,"line":false,"multiline":false,"invert":false,"context":{"before":0,"after":0},"max_results":100,"line_number":false,"files_with_matches":false}
 ```
 
-Only `pattern` is required. `mode` is `regex` or `fixed`; `case` is `sensitive`, `insensitive`, or `smart`. `word` and `line` cannot both be set; `multiline` cannot combine with `line` or `invert`. The pattern is 1–4096 UTF-8 bytes; context counts are 0–8 each; `max_results` is 1–1000 matches, counted as ripgrep `-m` counts them: matching lines, or under `multiline` possibly each occurrence (a match spanning lines counts once). Rust regex syntax does not include PCRE2 look-around or backreferences. The host independently bounds wire size, fuel, memory, time and output. Default reader search retains bounded working memory (including a 1 MiB line heap limit), not a whole stdin buffer. Multiline `-U` reads at most 1 MiB of stdin and fails above it with status 2 and a clear stderr message; cross-line matching needs the whole bounded input. For unterminated final matching lines, stdout adds a newline.
+`ripgrep.search-workspace` takes the same members plus `paths`, one or more non-empty workspace paths, and its `max_results` has no default:
 
-`rg` maps supported ripgrep-style flags (`-F`, `-i`, `-S`, `-s`, `-w`, `-x`, `-U`, `-v`, `-A`, `-B`, `-C`, `-m`) to the same typed input; it accepts no path or filesystem flag. `--help` and `--version` render at status 0. A match exits **0**, valid no-match **1**, and absent or zero-byte piped stdin and other usage failures **2**. A search over the 1 MiB limit exits **2**. A closed downstream reader exits **141**. In a pipeline, use `cat big | rg needle | head -5`; only the pipeline's stdin is searchable.
+```json
+{"paths":["crates/"],"pattern":"needle","line_number":true}
+```
+
+Only `pattern` (and `paths`) is required. `mode` is `regex` or `fixed`; `case` is `sensitive`, `insensitive`, or `smart`. `word` and `line` cannot both be set; `multiline` cannot combine with `line` or `invert`. The pattern is 1–4096 UTF-8 bytes; context counts are 0–8 each; `max_results` is 1–1000 matches, counted as ripgrep `-m` counts them: matching lines, or under `multiline` possibly each occurrence (a match spanning lines counts once). Rust regex syntax does not include PCRE2 look-around or backreferences. The host independently bounds wire size, fuel, memory, time, output and workspace reads. Default reader search retains bounded working memory (including a 1 MiB line heap limit), not a whole input buffer. Multiline `-U` reads at most 1 MiB of stdin, or of each file, and fails above it with a clear stderr message; cross-line matching needs the whole bounded input. For unterminated final matching lines, stdout adds a newline.
+
+`rg` maps the supported ripgrep flags (`-F`, `-i`, `-S`, `-s`, `-w`, `-x`, `-U`, `-v`, `-A`, `-B`, `-C`, `-m`, `-n`, `-l`, `--sort path`) to the same typed input. With no `PATH`, or the single `PATH` `-`, `rg` proposes `ripgrep.search` over piped stdin; `-l` then prints `<stdin>`. With any other `PATH`, it proposes `ripgrep.search-workspace` and leaves piped stdin unread. Every other ripgrep flag is a usage error, among them `-g`, `-t`, `--hidden`, `-u`, `--no-ignore`, `-c`, `-H`, `-I`, `-N` and `--sort` with another key. `--help` and `--version` render at status 0. A match exits **0**, valid no-match **1**, and absent or zero-byte piped stdin and other usage failures **2**. A closed downstream reader exits **141**. In a pipeline, use `cat big | rg needle | head -5`.
+
+Workspace paths print as ripgrep 16 prints `rg --no-ignore --sort path PATTERN PATH...`, byte for byte:
+
+- operands are searched in argv order; a directory is walked depth-first, entries in byte order of name, skipping names that start with `.`;
+- a line carries a `PATH:` prefix (`PATH-` for context) when any operand is a directory or there is more than one operand; with `-n` the line number follows;
+- paths print as given and joined with `/`, so `rg needle ./src` prints `./src/a.rs:...`; the lookup drops `.` and empty components, so `.` is the pool root;
+- a walked file with a NUL byte before its first match is skipped; one after a match prints rg's `PATH: WARNING: stopped searching binary file after match (found "\0" byte around offset N)`; a file named as an operand prints rg's `binary file matches (found "\0" byte around offset N)` instead of its lines;
+- `-m NUM` counts per file and has no default limit;
+- a path the workspace refuses (`not-found`, `invalid-path`, `..` among them), or a file over the 1 MiB limits, prints `rg: PATH: ` and the reason on stderr, and the search goes on; the exit is then **2**;
+- a per-invocation workspace budget (bytes read, host calls) is the host's: past it the broker fails the invocation, never a silently shortened search.
+
+Two differences from plain `rg`:
+
+- no BOM transcoding: ripgrep decodes BOM-marked UTF-16, while this searcher keeps `encoding(None)` and `bom_sniffing(false)`;
+- no ignore file is read (`.gitignore`, `.ignore`, `.rgignore`). Native rg applies `.gitignore` only inside a git repository, and a workspace checkout holds tracked files, so there `rg` and `rg --no-ignore` agree.
 
 ## Build and validate
 
-The component is built with `/path/to/provider-workflows/build.sh` (inspect that script before running it). Run `cargo fmt --all --check`, `cargo check --locked --all-targets --all-features`, `cargo check --locked --target wasm32-unknown-unknown`, `cargo clippy --locked --all-targets --all-features -- -D warnings`, `cargo test --locked --all-features`, and `cargo deny --all-features check bans licenses sources advisories`. Validate and decode the freshly built Wasm using `wasm-tools`, and point `DEKOPON_PROVIDER_COMPONENT` at it for the real-component testkit conformance and stream tests. The testkit captures status/stdout/stderr without any storage grant. The SDK, testkit, and broker host are pinned to the published 0.106.0 crates on crates.io.
+The component is built with `/path/to/provider-workflows/build.sh` (inspect that script before running it). Run `cargo fmt --all --check`, `cargo check --locked --all-targets --all-features`, `cargo check --locked --target wasm32-unknown-unknown`, `cargo clippy --locked --all-targets --all-features -- -D warnings`, `cargo test --locked --all-features`, and `cargo deny --all-features check bans licenses sources advisories`. Validate and decode the freshly built Wasm using `wasm-tools`, and point `DEKOPON_PROVIDER_COMPONENT` at it for the real-component testkit conformance and stream tests. The testkit captures status/stdout/stderr without any storage grant, so it runs `ripgrep.search` and checks that `ripgrep.search-workspace` is refused there; `tests/workspace.rs` runs the path walk natively over an in-memory pool, and `DEKOPON_BROKERD=/path/to/dekopon-brokerd python3 tests/verify_broker.py` runs the same reference table through a real broker built at the SDK pin, with the workspace granted read-only, offline. The SDK, testkit, and broker host are pinned to dekopon commit `dee551161d758792f5facccb7ea5eb00eab7c216` until a dekopon release carries the workspace bindings.
 
 Project-authored source is MIT OR Apache-2.0 licensed. No release or deployment is performed by these tests.

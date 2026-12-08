@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Offline witnesses for ripgrep.search-workspace through dekopon-brokerd built at the SDK pin."""
+import array
+import json
+import os
+import pathlib
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+REFERENCE = json.loads((ROOT / "tests" / "fixtures" / "reference-tree.json").read_text())
+BROKER = os.environ.get("DEKOPON_BROKERD", "dekopon-brokerd")
+COMPONENT = pathlib.Path(os.environ.get("DEKOPON_PROVIDER_COMPONENT", ROOT / "ripgrep-provider.wasm"))
+VERSION = "dekopon-brokerd 0.112.0"
+SUBJECT = "drn:slack:user:t0123abc:u9xyz"
+TRACE_PARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+PASSES = frozenset(b"abcdefghijklmnopqrstuvwxyz0123456789._-")
+MIB = 1024 * 1024
+LIMITS = {
+    "maxRootBytes": 2048 * MIB,
+    "maxNamespaces": 4096,
+    "maxNamespaceBytes": 64 * MIB,
+    "maxFilesPerNamespace": 64,
+    "maxFileBytes": 16 * MIB,
+    "maxOpenHandles": 256,
+    "maxHandlesPerInvocation": 32,
+    "maxHostCallsPerInvocation": 4096,
+    "maxReadBytesPerCall": 256 * 1024,
+    "maxReadBytesPerInvocation": 16 * MIB,
+    "maxWriteBytesPerCall": 16 * MIB,
+    "maxWriteBytesPerInvocation": 16 * MIB,
+    "maxEntropyBytesPerCall": 256,
+    "maxEntropyBytesPerInvocation": 4096,
+    "lockTimeoutMs": 5000,
+    "finalizationBudgetMs": 5000,
+    "maxActiveInvocations": 64,
+    "startupMaxEntries": 100000,
+}
+
+
+def encode(part):
+    return "".join(chr(byte) if byte in PASSES else f"%{byte:02X}" for byte in part.encode())
+
+
+def private(path, mode=0o600):
+    os.chmod(path, mode)
+
+
+class Broker:
+    def __init__(self, home, limits=None, host_limits=None):
+        self.home = home
+        self.socket = home / "broker.sock"
+        self.log = home / "broker.log"
+        self.sequence = 0
+        config = {
+            "apiVersion": "dekopon.dev/brokerd/v1alpha1",
+            "socketPath": str(self.socket),
+            "policiesPath": "policies.cedar",
+            "providers": ["ripgrep-provider.wasm"],
+            "strict": True,
+            "identities": [{
+                "uid": os.getuid(),
+                "principal": "gateway",
+                "actor": {"type": "service", "principal": "gateway"},
+                "attestor": {"namespaces": ["drn:slack:*:t0123abc:*"]},
+            }],
+            "principals": {"tester": {"subjects": [SUBJECT]}},
+            "capabilities": {"ripgrep": {"constraints": {"timeoutMs": 30000}, "capabilities": {
+                "ripgrep.search": {},
+                "ripgrep.search-workspace": {"constraints": {"storage": {
+                    "interface": "workspace", "access": "read-only", "scope": "shared-conversation",
+                }}},
+            }}},
+            "storage": {"rootPath": "storage", **LIMITS, **(limits or {})},
+        }
+        if host_limits:
+            config["hostLimits"] = host_limits
+        (home / "broker.yaml").write_text(json.dumps(config))
+        private(home / "broker.yaml")
+        log = open(self.log, "ab")
+        self.process = subprocess.Popen(
+            [BROKER, "--config", str(home / "broker.yaml")],
+            stdout=log, stderr=subprocess.STDOUT, env={**os.environ, "RUST_LOG": "info"},
+        )
+        log.close()
+        deadline = time.monotonic() + 60
+        while not self.socket.exists():
+            if self.process.poll() is not None or time.monotonic() > deadline:
+                self.stop()
+                raise AssertionError(f"brokerd did not start: {self.log.read_text()[-2000:]}")
+            time.sleep(0.1)
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=5)
+        if self.socket.exists():
+            self.socket.unlink()
+
+    def run(self, argv, stdin=None):
+        self.sequence += 1
+        invocation = f"rg-verify-{os.getpid()}-{self.sequence}"
+        attestation = {
+            "subjects": [SUBJECT],
+            "agent": "reviewer",
+            "invocation": invocation,
+            "scope": {
+                "transport": "scientist-slack",
+                "kind": "slack",
+                "trigger": "message",
+                "conversation": {
+                    "kind": "channel", "container": "t0123abc", "id": "c0123abc", "thread": "1712345678.000100",
+                },
+                "level": "channel",
+            },
+        }
+        frame = json.dumps({
+            "apiVersion": "dekopon.dev/broker/v1alpha2",
+            "request": {
+                "operation": "run",
+                "attestation": attestation,
+                "traceParent": TRACE_PARENT,
+                "invocation": invocation,
+                "word": "rg",
+                "argv": [{"text": word} for word in argv],
+                "assets": [],
+                "sendsRemaining": 0,
+                "streams": {"stdin": stdin is not None},
+            },
+        }).encode()
+        out_read, out_write = socket.socketpair()
+        passed = [out_write]
+        if stdin is not None:
+            in_read, in_write = socket.socketpair()
+            in_write.sendall(stdin)
+            in_write.close()
+            passed.insert(0, in_read)
+        captured = bytearray()
+
+        def drain():
+            while chunk := out_read.recv(65536):
+                captured.extend(chunk)
+
+        reader = threading.Thread(target=drain)
+        reader.start()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.connect(str(self.socket))
+            descriptors = array.array("i", [end.fileno() for end in passed])
+            connection.sendmsg(
+                [struct.pack(">I", len(frame)) + frame],
+                [(socket.SOL_SOCKET, socket.SCM_RIGHTS, descriptors)],
+            )
+            for end in passed:
+                end.close()
+            response = read_frame(connection)
+        reader.join(timeout=30)
+        out_read.close()
+        return bytes(captured), response
+
+
+def read_frame(connection):
+    def exactly(count):
+        data = bytearray()
+        while len(data) < count:
+            chunk = connection.recv(count - len(data))
+            if not chunk:
+                raise AssertionError("broker closed the connection mid-frame")
+            data.extend(chunk)
+        return bytes(data)
+
+    (length,) = struct.unpack(">I", exactly(4))
+    return json.loads(exactly(length))
+
+
+def invoked(response):
+    outcome = response["response"]["outcome"]
+    assert outcome["type"] == "invoked", response
+    return outcome
+
+
+def status_of(result):
+    if result["outcome"] == "Succeeded":
+        return 0
+    return result.get("exitStatus")
+
+
+def fixture():
+    temporary = tempfile.TemporaryDirectory(prefix="rg-broker-")
+    home = pathlib.Path(temporary.name).resolve()
+    private(home, 0o700)
+    shutil.copyfile(COMPONENT, home / "ripgrep-provider.wasm")
+    private(home / "ripgrep-provider.wasm")
+    (home / "policies.cedar").write_text('@id("ripgrep") permit(principal, action, resource);\n')
+    private(home / "policies.cedar")
+    return temporary, home
+
+
+def pool_tree(home):
+    trees = list((home / "storage" / "workspace" / "pools").glob("**/tree"))
+    assert len(trees) == 1, trees
+    return trees[0]
+
+
+def fill(tree, files):
+    for path, data in files.items():
+        target = tree.joinpath(*map(encode, path.split("/")))
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        target.write_bytes(data)
+
+
+def reference_files():
+    return {path: text.encode() for path, text in REFERENCE["files"].items()}
+
+
+def main():
+    version = subprocess.run([BROKER, "--version"], capture_output=True, text=True, timeout=25)
+    assert version.stdout.strip() == VERSION, version.stdout
+    temporary, home = fixture()
+    try:
+        broker = Broker(home)
+        try:
+            stdout, response = broker.run(["needle", "."])
+            assert status_of(invoked(response)["result"]) == 1, response
+            fill(pool_tree(home), reference_files())
+            for row in REFERENCE["rows"]:
+                stdout, response = broker.run(row["argv"])
+                outcome = invoked(response)
+                assert outcome["capability"] == "ripgrep.search-workspace", response
+                result = outcome["result"]
+                assert (stdout.decode(), status_of(result)) == (row["stdout"], row["status"]), (row, stdout, response)
+                if "stderr" in row:
+                    assert result["detail"]["message"] == row["stderr"], response
+                print(f"rg {' '.join(row['argv'])}: status {row['status']}, {len(stdout)} bytes")
+            stdout, response = broker.run(["needle", "src/a.rs"], stdin=b"needle from stdin\n")
+            assert invoked(response)["capability"] == "ripgrep.search-workspace", response
+            assert stdout == b"needle one\n", (stdout, response)
+            stdout, response = broker.run(["needle", "-"], stdin=b"needle from stdin\n")
+            assert invoked(response)["capability"] == "ripgrep.search", response
+            assert stdout == b"needle from stdin\n", (stdout, response)
+            print("a PATH with piped stdin searches the PATH; - searches stdin")
+        finally:
+            broker.stop()
+        budget = sum(len(text.encode()) for text in REFERENCE["files"].values()) // 2
+        broker = Broker(home, {"maxReadBytesPerCall": budget, "maxReadBytesPerInvocation": budget})
+        try:
+            stdout, response = broker.run(["needle", "."])
+            result = invoked(response)["result"]
+            assert result["outcome"] != "Succeeded" and result.get("exitStatus") is None, response
+            print(f"a {budget}-byte read budget refuses `rg needle .`: {result['outcome']}, {result.get('error')}")
+        finally:
+            broker.stop()
+    finally:
+        temporary.cleanup()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (AssertionError, OSError, subprocess.TimeoutExpired) as error:
+        print(f"broker verification failed: {error}", file=sys.stderr)
+        raise SystemExit(1)

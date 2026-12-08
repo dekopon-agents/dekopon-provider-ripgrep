@@ -1,6 +1,6 @@
-//! The `rg` command word: ripgrep's command line over piped stdin only.
-use crate::input::{MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput};
-use crate::{RipgrepProvider, Search};
+//! The `rg` command word: ripgrep's command line over piped stdin or workspace paths.
+use crate::input::{MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, WorkspaceInput};
+use crate::{RipgrepProvider, Search, SearchWorkspace};
 use clap::Parser;
 use clap::builder::RangedU64ValueParser;
 use dekopon_provider_sdk::provider::{Proposal, Usage};
@@ -10,14 +10,17 @@ use serde_json::{Map, Value, json};
 #[command(
     name = "rg",
     version,
-    about = "Search the text piped into rg with ripgrep's matchers",
-    after_help = "rg searches only the text piped into it, as in `cat notes | rg -i todo`.",
+    about = "Search piped text, or files and directories in the workspace, with ripgrep's matchers",
+    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`.",
     args_override_self = true
 )]
 pub struct Rg {
     /// A Rust regex, or a literal string with -F
     #[arg(value_name = "PATTERN")]
     pattern: String,
+    /// A workspace file or directory to search; - is the piped text
+    #[arg(value_name = "PATH")]
+    paths: Vec<String>,
     /// Treat the pattern as a literal string instead of a regex
     #[arg(short = 'F', long)]
     fixed_strings: bool,
@@ -51,9 +54,18 @@ pub struct Rg {
     /// Show NUM lines before and after each match, 0-8
     #[arg(short = 'C', long, value_name = "NUM", value_parser = context_lines())]
     context: Option<usize>,
-    /// Stop after NUM matches, counted as rg -m does, 1-1000 [default: 100]
+    /// Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
     #[arg(short = 'm', long, value_name = "NUM", value_parser = max_count())]
     max_count: Option<usize>,
+    /// Show line numbers
+    #[arg(short = 'n', long)]
+    line_number: bool,
+    /// Print only the paths with at least one match
+    #[arg(short = 'l', long)]
+    files_with_matches: bool,
+    /// Accepted for rg compatibility; results are always in path order
+    #[arg(long, value_name = "SORTBY", value_parser = ["path"])]
+    sort: Option<String>,
 }
 fn context_lines() -> RangedU64ValueParser<usize> {
     RangedU64ValueParser::new().range(0..=MAX_CONTEXT_LINES as u64)
@@ -66,6 +78,9 @@ impl Rg {
     fn input(self) -> Value {
         let mut input = Map::new();
         input.insert("pattern".to_owned(), Value::String(self.pattern));
+        if !self.paths.is_empty() {
+            input.insert("paths".to_owned(), json!(self.paths));
+        }
         if self.fixed_strings {
             input.insert("mode".to_owned(), json!("fixed"));
         }
@@ -86,6 +101,8 @@ impl Rg {
             ("line", self.line_regexp),
             ("multiline", self.multiline),
             ("invert", self.invert_match),
+            ("line_number", self.line_number),
+            ("files_with_matches", self.files_with_matches),
         ] {
             if set {
                 input.insert(member.to_owned(), json!(true));
@@ -106,10 +123,23 @@ impl Rg {
         Value::Object(input)
     }
 }
-pub(crate) fn propose(rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepProvider>, Usage> {
+pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepProvider>, Usage> {
+    if rg.paths == ["-"] {
+        rg.paths.clear();
+    }
+    if rg.paths.iter().any(|path| path == "-") {
+        return Err(Usage::new(
+            "rg: - (the piped text) cannot be searched together with workspace paths",
+        ));
+    }
+    if !rg.paths.is_empty() {
+        let input: WorkspaceInput =
+            serde_json::from_value(rg.input()).expect("clap-checked input is typed");
+        return Ok(Proposal::to::<SearchWorkspace>(input));
+    }
     if !stdin_piped {
         return Err(Usage::new(
-            "rg: nothing was piped in; rg searches only the text piped into it",
+            "rg: nothing was piped in; with no PATH, rg searches the text piped into it",
         ));
     }
     let input: SearchInput =
@@ -123,13 +153,18 @@ mod tests {
     use dekopon_provider_sdk::{CommandRunOutcome, provider};
     use serde_json::{Value, json};
 
+    const AFTER_HELP: &str = "\
+With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.
+Each other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`.
+";
     const HELP: &str = "\
-Search the text piped into rg with ripgrep's matchers
+Search piped text, or files and directories in the workspace, with ripgrep's matchers
 
-Usage: rg [OPTIONS] <PATTERN>
+Usage: rg [OPTIONS] <PATTERN> [PATH]...
 
 Arguments:
   <PATTERN>  A Rust regex, or a literal string with -F
+  [PATH]...  A workspace file or directory to search; - is the piped text
 
 Options:
   -F, --fixed-strings         Treat the pattern as a literal string instead of a regex
@@ -143,11 +178,13 @@ Options:
   -A, --after-context <NUM>   Show NUM lines after each match, 0-8
   -B, --before-context <NUM>  Show NUM lines before each match, 0-8
   -C, --context <NUM>         Show NUM lines before and after each match, 0-8
-  -m, --max-count <NUM>       Stop after NUM matches, counted as rg -m does, 1-1000 [default: 100]
+  -m, --max-count <NUM>       Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
+  -n, --line-number           Show line numbers
+  -l, --files-with-matches    Print only the paths with at least one match
+      --sort <SORTBY>         Accepted for rg compatibility; results are always in path order [possible values: path]
   -h, --help                  Print help
   -V, --version               Print version
 
-rg searches only the text piped into it, as in `cat notes | rg -i todo`.
 ";
     fn command(words: &[&str], piped: bool) -> CommandRunOutcome {
         provider::command::<RipgrepProvider>(
@@ -155,23 +192,28 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
             piped,
         )
     }
-    fn proposal(words: &[&str]) -> Value {
+    fn proposed(words: &[&str], piped: bool) -> (String, Value) {
         let CommandRunOutcome::Proposed {
             capability,
             input,
             secret_use,
-        } = command(words, true)
+        } = command(words, piped)
         else {
             panic!("{words:?}: expected proposal")
         };
-        assert_eq!(capability.as_str(), "ripgrep.search");
         assert!(secret_use.is_none());
+        (capability.as_str().to_owned(), input)
+    }
+    fn proposal(words: &[&str]) -> Value {
+        let (capability, input) = proposed(words, true);
+        assert_eq!(capability, "ripgrep.search");
         input
     }
     fn search(members: Value) -> Value {
         let mut expected = json!({"pattern":"alpha","mode":"regex","case":"sensitive",
             "word":false,"line":false,"multiline":false,"invert":false,
-            "context":{"before":0,"after":0},"max_results":100});
+            "context":{"before":0,"after":0},"max_results":100,
+            "line_number":false,"files_with_matches":false});
         expected
             .as_object_mut()
             .unwrap()
@@ -190,8 +232,8 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
                 panic!("help")
             };
             assert_eq!(
-                (status, stderr.as_str(), stdout.as_str()),
-                (0, "", HELP),
+                (status, stderr.as_str(), stdout),
+                (0, "", format!("{HELP}{AFTER_HELP}")),
                 "{flag}"
             );
         }
@@ -227,19 +269,28 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
         assert_eq!(stdout, "");
         assert!(stderr.starts_with(
             "error: the following required arguments were not provided:\n  <PATTERN>\n\n\
-             Usage: rg <PATTERN>\n\nFor more information, try '--help'.\n\n"
+             Usage: rg <PATTERN> [PATH]...\n\nFor more information, try '--help'.\n\n"
         ));
-        assert!(stderr.contains("Usage: rg [OPTIONS] <PATTERN>"));
+        assert!(stderr.contains("Usage: rg [OPTIONS] <PATTERN> [PATH]..."));
         assert!(stderr.contains("-m, --max-count <NUM>"));
-        assert!(stderr.ends_with(
-            "rg searches only the text piped into it, as in `cat notes | rg -i todo`.\n"
-        ));
+        assert!(stderr.ends_with(AFTER_HELP));
     }
     #[test]
-    fn unsupported_flags_paths_and_out_of_range_counts_are_usage_two() {
+    fn unsupported_flags_and_out_of_range_counts_are_usage_two() {
         for (words, named) in [
             (&["-g", "*.rs", "alpha"][..], "-g"),
             (&["--glob", "*.rs", "alpha"], "--glob"),
+            (&["-t", "rust", "alpha", "src"], "-t"),
+            (&["-.", "alpha", "src"], "-."),
+            (&["--hidden", "alpha", "src"], "--hidden"),
+            (&["-u", "alpha", "src"], "-u"),
+            (&["--no-ignore", "alpha", "src"], "--no-ignore"),
+            (&["-c", "alpha", "src"], "-c"),
+            (&["-H", "alpha", "src"], "-H"),
+            (&["-I", "alpha", "src"], "-I"),
+            (&["-N", "alpha", "src"], "-N"),
+            (&["--sort", "modified", "alpha", "src"], "modified"),
+            (&["--sort=none", "alpha", "src"], "none"),
             (&["--max-filesize", "1M", "alpha"], "--max-filesize"),
             (&["-e", "alpha"], "-e"),
             (&["--json", "alpha"], "--json"),
@@ -249,8 +300,7 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
             (&["-C", "9", "alpha"], "9"),
             (&["-A", "-1", "alpha"], "-1"),
             (&["-m", "0", "alpha"], "0"),
-            (&["-m", "1001", "alpha"], "1001"),
-            (&["alpha", "one"], "one"),
+            (&["-m", "1001", "alpha", "src"], "1001"),
         ] {
             let CommandRunOutcome::Rendered {
                 stdout,
@@ -268,15 +318,10 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
             );
             assert!(stderr.contains("\nFor more information, try '--help'.\n"));
             assert!(
-                stderr.contains("Usage: rg [OPTIONS] <PATTERN>"),
+                stderr.contains("Usage: rg [OPTIONS] <PATTERN> [PATH]..."),
                 "{words:?}: {stderr}"
             );
-            assert!(
-                stderr.ends_with(
-                    "rg searches only the text piped into it, as in `cat notes | rg -i todo`.\n"
-                ),
-                "{words:?}: {stderr}"
-            );
+            assert!(stderr.ends_with(AFTER_HELP), "{words:?}: {stderr}");
             assert!(!stderr.contains('\u{1b}'));
         }
     }
@@ -284,6 +329,7 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
     fn every_supported_flag_and_override_sets_exact_proposal_members() {
         for (words, members) in [
             (&["alpha"][..], json!({})),
+            (&["alpha", "-"], json!({})),
             (&["-F", "alpha"], json!({"mode":"fixed"})),
             (&["--fixed-strings", "alpha"], json!({"mode":"fixed"})),
             (&["-i", "alpha"], json!({"case":"insensitive"})),
@@ -341,25 +387,78 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
             ),
             (&["-m", "1", "-m", "5", "alpha"], json!({"max_results":5})),
             (&["alpha", "-iw"], json!({"case":"insensitive","word":true})),
+            (&["-n", "alpha"], json!({"line_number":true})),
+            (&["--line-number", "alpha"], json!({"line_number":true})),
+            (&["-l", "alpha"], json!({"files_with_matches":true})),
+            (
+                &["--files-with-matches", "alpha"],
+                json!({"files_with_matches":true}),
+            ),
+            (&["--sort", "path", "alpha"], json!({})),
         ] {
             assert_eq!(proposal(words), search(members), "{words:?}");
         }
         assert_eq!(proposal(&["--", "-foo"]), search(json!({"pattern":"-foo"})));
     }
     #[test]
-    fn nothing_piped_is_a_decline_and_target_is_declared() {
-        let CommandRunOutcome::Failed { error } = command(&["alpha"], false) else {
-            panic!("missing pipe")
+    fn a_path_proposes_the_workspace_search_and_wins_over_piped_text() {
+        for piped in [false, true] {
+            for (words, expected) in [
+                (
+                    &["needle", "src/"][..],
+                    json!({"paths":["src/"],"pattern":"needle"}),
+                ),
+                (
+                    &["-n", "-l", "--sort=path", "needle", ".", "./src", "a.rs"],
+                    json!({"paths":[".","./src","a.rs"],"pattern":"needle",
+                        "line_number":true,"files_with_matches":true}),
+                ),
+                (
+                    &["-m", "1", "-C", "2", "e", "src"],
+                    json!({"paths":["src"],"pattern":"e","max_results":1,
+                        "context":{"before":2,"after":2}}),
+                ),
+                (
+                    &["--", "-foo", "src"],
+                    json!({"paths":["src"],"pattern":"-foo"}),
+                ),
+            ] {
+                let (capability, input) = proposed(words, piped);
+                assert_eq!(capability, "ripgrep.search-workspace", "{words:?}");
+                let mut full = json!({"mode":"regex","case":"sensitive","word":false,
+                    "line":false,"multiline":false,"invert":false,
+                    "context":{"before":0,"after":0},
+                    "line_number":false,"files_with_matches":false});
+                full.as_object_mut()
+                    .unwrap()
+                    .extend(expected.as_object().unwrap().clone());
+                assert_eq!(input, full, "{words:?}");
+            }
+        }
+    }
+    #[test]
+    fn nothing_piped_is_a_decline_and_dash_does_not_mix_with_paths() {
+        for words in [&["alpha"][..], &["alpha", "-"]] {
+            let CommandRunOutcome::Failed { error } = command(words, false) else {
+                panic!("missing pipe")
+            };
+            assert_eq!(error.code, "usage");
+            assert!(error.message.contains("nothing was piped in"));
+        }
+        let CommandRunOutcome::Failed { error } = command(&["alpha", "-", "src"], true) else {
+            panic!("mixed")
         };
         assert_eq!(error.code, "usage");
-        assert!(error.message.contains("nothing was piped in"));
+        assert!(error.message.contains("cannot be searched together"));
+        let capabilities = provider::manifest::<RipgrepProvider>()
+            .unwrap()
+            .capabilities;
         assert_eq!(
-            provider::manifest::<RipgrepProvider>()
-                .unwrap()
-                .capabilities[0]
-                .id
-                .as_str(),
-            "ripgrep.search"
+            capabilities
+                .iter()
+                .map(|capability| capability.id.as_str())
+                .collect::<Vec<_>>(),
+            ["ripgrep.search", "ripgrep.search-workspace"]
         );
     }
     #[test]
@@ -383,6 +482,10 @@ rg searches only the text piped into it, as in `cat notes | rg -i todo`.
                 "alpha\nbeta\n",
             ),
             (&["-v", "alpha"], "alpha\nbeta\nALPHA\n", "beta\nALPHA\n"),
+            (&["-n", "beta", "-"], "alpha\nbeta\n", "2:beta\n"),
+            (&["-n", "-C1", "beta"], "alpha\nbeta\n", "1-alpha\n2:beta\n"),
+            (&["-n", "-U", "a\\nb"], "x\na\nb\n", "2:a\n3:b\n"),
+            (&["-l", "beta"], "alpha\nbeta\nbeta\n", "<stdin>\n"),
         ] {
             let output = Native::<RipgrepProvider>::new()
                 .stdin(text.as_bytes().to_vec())
