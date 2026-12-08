@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.4] - 2026-12-08
+
+### Fixed
+
+- `rg -U -m N` stops after the same matches native rg does, and the schema text agents read says so.
+
 ## [0.6.3] - 2026-12-08
 
 ### Fixed
