@@ -175,12 +175,19 @@ fn a_match_inside_the_last_trailing_context_still_prints_with_it() {
 }
 
 #[test]
-fn multiline_limit_counts_selected_lines_not_occurrences() {
-    let (_, out) = search(
-        json!({"pattern":"x|y\\nz","multiline":true,"max_results":2}),
-        b"x x\ngap\nx\n",
-    );
-    assert_eq!(out, b"x x\nx\n");
+fn multiline_limit_counts_matches_as_native_rg_does() {
+    for (max_results, stdin, expected) in [
+        (2, &b"x x\ngap\nx\n"[..], &b"x x\n"[..]),
+        (1, b"a\ny\nz\nx\nx\nb\n", b"y\nz\n"),
+        (2, b"a\ny\nz\nx\nx\nb\n", b"y\nz\nx\n"),
+    ] {
+        let (status, out) = search(
+            json!({"pattern":"x|y\\nz","multiline":true,"max_results":max_results}),
+            stdin,
+        );
+        assert_eq!(status, 0);
+        assert_eq!(out, expected, "-U -m {max_results}");
+    }
 }
 
 #[test]

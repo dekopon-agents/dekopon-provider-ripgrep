@@ -15,9 +15,7 @@ const REGEX_NEST_LIMIT: u32 = 64;
 
 struct LineSink<'a, W> {
     out: &'a mut W,
-    selected: usize,
-    limit: Option<usize>,
-    trailing: usize,
+    matched: bool,
 }
 impl<W: Write> LineSink<'_, W> {
     fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -27,34 +25,15 @@ impl<W: Write> LineSink<'_, W> {
         }
         Ok(())
     }
-    fn full(&self) -> bool {
-        self.limit.is_some_and(|limit| self.selected >= limit)
-    }
-    fn trail(&mut self, bytes: &[u8]) -> io::Result<bool> {
-        for line in bytes
-            .split_inclusive(|&byte| byte == b'\n')
-            .take(self.trailing)
-        {
-            self.line(line)?;
-            self.trailing -= 1;
-        }
-        Ok(self.trailing > 0)
-    }
 }
 impl<W: Write> Sink for LineSink<'_, W> {
     type Error = io::Error;
     fn matched(&mut self, _: &Searcher, mat: &SinkMatch<'_>) -> io::Result<bool> {
-        if self.full() {
-            return self.trail(mat.bytes());
-        }
         self.line(mat.bytes())?;
-        self.selected += 1;
-        Ok(!self.full() || self.trailing > 0)
+        self.matched = true;
+        Ok(true)
     }
     fn context(&mut self, _: &Searcher, context: &SinkContext<'_>) -> io::Result<bool> {
-        if self.full() {
-            return self.trail(context.bytes());
-        }
         self.line(context.bytes())?;
         Ok(true)
     }
@@ -73,14 +52,12 @@ pub(crate) fn run<R: Read, W: Write>(
     let mut searcher = build_searcher(input);
     let mut sink = LineSink {
         out,
-        selected: 0,
-        limit: input.multiline.then_some(input.max_results),
-        trailing: input.context.after,
+        matched: false,
     };
     searcher
         .search_reader(&matcher, reader, &mut sink)
         .map_err(|_| error::search_failed())?;
-    Ok(sink.selected != 0)
+    Ok(sink.matched)
 }
 
 fn build_matcher(input: &SearchInput) -> Result<RegexMatcher, SearchError> {
@@ -112,7 +89,7 @@ fn build_searcher(input: &SearchInput) -> Searcher {
         .before_context(input.context.before)
         .after_context(input.context.after)
         .passthru(false)
-        .max_matches((!input.multiline).then_some(input.max_results as u64))
+        .max_matches(Some(input.max_results as u64))
         .heap_limit(Some(1024 * 1024))
         .memory_map(MmapChoice::never())
         .binary_detection(BinaryDetection::none())
