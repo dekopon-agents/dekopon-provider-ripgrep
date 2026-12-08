@@ -58,7 +58,7 @@
           },
           "max_results": {
             "default": 100,
-            "description": "Stop after this many matching lines; with `multiline` and a pattern that can match a line break, after this many matches (one spanning lines counts once, two on one line count twice). Context lines never count.",
+            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count.",
             "format": "uint",
             "maximum": 1000,
             "minimum": 1,

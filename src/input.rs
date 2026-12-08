@@ -57,7 +57,7 @@ pub struct SearchInput {
     pub(crate) invert: bool,
     #[serde(default)]
     pub(crate) context: Context,
-    /// Stop after this many matching lines; with `multiline` and a pattern that can match a line break, after this many matches (one spanning lines counts once, two on one line count twice). Context lines never count.
+    /// Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count.
     #[serde(default = "default_max_results")]
     #[schemars(range(min = 1, max = 1000))]
     pub(crate) max_results: usize,

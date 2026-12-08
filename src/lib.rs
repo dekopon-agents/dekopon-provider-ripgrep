@@ -121,7 +121,7 @@ mod tests {
             fields["max_results"]["description"]
                 .as_str()
                 .unwrap()
-                .contains("spanning lines counts once")
+                .contains("counted as ripgrep -m counts them")
         );
     }
 }

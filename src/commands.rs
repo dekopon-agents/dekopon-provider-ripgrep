@@ -51,7 +51,7 @@ pub struct Rg {
     /// Show NUM lines before and after each match, 0-8
     #[arg(short = 'C', long, value_name = "NUM", value_parser = context_lines())]
     context: Option<usize>,
-    /// Stop after NUM matching lines (-U: matches), 1-1000 [default: 100]
+    /// Stop after NUM matches, counted as rg -m does, 1-1000 [default: 100]
     #[arg(short = 'm', long, value_name = "NUM", value_parser = max_count())]
     max_count: Option<usize>,
 }
@@ -143,7 +143,7 @@ Options:
   -A, --after-context <NUM>   Show NUM lines after each match, 0-8
   -B, --before-context <NUM>  Show NUM lines before each match, 0-8
   -C, --context <NUM>         Show NUM lines before and after each match, 0-8
-  -m, --max-count <NUM>       Stop after NUM matching lines (-U: matches), 1-1000 [default: 100]
+  -m, --max-count <NUM>       Stop after NUM matches, counted as rg -m does, 1-1000 [default: 100]
   -h, --help                  Print help
   -V, --version               Print version
 
