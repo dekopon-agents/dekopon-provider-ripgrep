@@ -182,3 +182,28 @@ fn multiline_limit_counts_selected_lines_not_occurrences() {
     );
     assert_eq!(out, b"x x\nx\n");
 }
+
+#[test]
+fn multiline_limit_keeps_the_whole_trailing_context() {
+    for (input, stdin, expected) in [
+        (
+            json!({"pattern":"needle","multiline":true,"max_results":1,"context":{"before":0,"after":2}}),
+            &b"needle one\nneedle two\nafter\nlater\n"[..],
+            &b"needle one\nneedle two\nafter\n"[..],
+        ),
+        (
+            json!({"pattern":"needle|x\\ny","multiline":true,"max_results":1,"context":{"before":1,"after":3}}),
+            b"needle one\nafter\nneedle two\nlater\nmore\nneedle three\n",
+            b"needle one\nafter\nneedle two\nlater\n",
+        ),
+        (
+            json!({"pattern":"needle|a\\nb","multiline":true,"max_results":1,"context":{"before":0,"after":2}}),
+            b"needle\nx\na\nb\nc\n",
+            b"needle\nx\na\n",
+        ),
+    ] {
+        let (status, out) = search(input, stdin);
+        assert_eq!(status, 0);
+        assert_eq!(out, expected);
+    }
+}

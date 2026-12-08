@@ -5,8 +5,7 @@ use crate::{
 use grep_matcher::LineTerminator;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{
-    BinaryDetection, MmapChoice, Searcher, SearcherBuilder, Sink, SinkContext, SinkContextKind,
-    SinkMatch,
+    BinaryDetection, MmapChoice, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch,
 };
 use std::io::{self, Read, Write};
 
@@ -18,6 +17,7 @@ struct LineSink<'a, W> {
     out: &'a mut W,
     selected: usize,
     limit: Option<usize>,
+    trailing: usize,
 }
 impl<W: Write> LineSink<'_, W> {
     fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -30,27 +30,36 @@ impl<W: Write> LineSink<'_, W> {
     fn full(&self) -> bool {
         self.limit.is_some_and(|limit| self.selected >= limit)
     }
+    fn trail(&mut self, bytes: &[u8]) -> io::Result<bool> {
+        for line in bytes
+            .split_inclusive(|&byte| byte == b'\n')
+            .take(self.trailing)
+        {
+            self.line(line)?;
+            self.trailing -= 1;
+        }
+        Ok(self.trailing > 0)
+    }
 }
 impl<W: Write> Sink for LineSink<'_, W> {
     type Error = io::Error;
     fn matched(&mut self, _: &Searcher, mat: &SinkMatch<'_>) -> io::Result<bool> {
         if self.full() {
-            return Ok(false);
+            return self.trail(mat.bytes());
         }
         self.line(mat.bytes())?;
         self.selected += 1;
-        Ok(true)
+        Ok(!self.full() || self.trailing > 0)
     }
     fn context(&mut self, _: &Searcher, context: &SinkContext<'_>) -> io::Result<bool> {
-        if !self.full() || *context.kind() == SinkContextKind::After {
-            self.line(context.bytes())?;
+        if self.full() {
+            return self.trail(context.bytes());
         }
+        self.line(context.bytes())?;
         Ok(true)
     }
     fn context_break(&mut self, _: &Searcher) -> io::Result<bool> {
-        if !self.full() {
-            self.out.write_all(b"--\n")?;
-        }
+        self.out.write_all(b"--\n")?;
         Ok(true)
     }
 }
@@ -66,6 +75,7 @@ pub(crate) fn run<R: Read, W: Write>(
         out,
         selected: 0,
         limit: input.multiline.then_some(input.max_results),
+        trailing: input.context.after,
     };
     searcher
         .search_reader(&matcher, reader, &mut sink)
