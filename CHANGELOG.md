@@ -9,6 +9,7 @@
 ### Changed
 
 - Bump serde_json to 1.0.157 to clear RUSTSEC-2026-0649, -0650 and -0659.
+- Keep release tooling on the current shared workflow revision.
 
 ## [0.6.2] - 2026-12-06
 
