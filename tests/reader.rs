@@ -1,6 +1,6 @@
 use dekopon_provider_sdk::provider::{NativeStdio, invoke_native};
 use dekopon_ripgrep_provider::RipgrepProvider;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
     sync::{Arc, Mutex},
@@ -129,4 +129,37 @@ fn maximum_selected_lines_keeps_trailing_context_but_not_a_second_match() {
     );
     assert_eq!(exit.status, 0);
     assert_eq!(*capture.0.lock().unwrap(), b"before\nneedle one\nafter\n");
+}
+
+fn search(input: Value, stdin: &'static [u8]) -> (u8, Vec<u8>) {
+    let capture = Capture(Arc::new(Mutex::new(Vec::new())));
+    let exit = invoke_native::<RipgrepProvider>(
+        "ripgrep.search",
+        &input.to_string(),
+        NativeStdio {
+            stdin: Some(Box::new(stdin)),
+            stdout: Box::new(capture.clone()),
+        },
+    );
+    let out = capture.0.lock().unwrap().clone();
+    (exit.status, out)
+}
+
+#[test]
+fn context_groups_are_separated_by_a_dash_dash_line() {
+    let (_, out) = search(
+        json!({"pattern":"needle","context":{"before":1,"after":1}}),
+        b"a\nneedle 1\nb\nc\nd\ne\nneedle 2\nf\n",
+    );
+    assert_eq!(out, b"a\nneedle 1\nb\n--\ne\nneedle 2\nf\n");
+    let (_, out) = search(
+        json!({"pattern":"needle","context":{"before":0,"after":0}}),
+        b"needle\nx\nneedle\n",
+    );
+    assert_eq!(out, b"needle\nneedle\n");
+    let (_, out) = search(
+        json!({"pattern":"foo\\nbar","multiline":true,"context":{"before":1,"after":1}}),
+        b"x\nfoo\nbar\ny\nz\nw\nfoo\nbar\nq\n",
+    );
+    assert_eq!(out, b"x\nfoo\nbar\ny\n--\nw\nfoo\nbar\nq\n");
 }

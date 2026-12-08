@@ -44,6 +44,12 @@ impl<W: Write> Sink for LineSink<'_, W> {
         }
         Ok(true)
     }
+    fn context_break(&mut self, _: &Searcher) -> io::Result<bool> {
+        if self.selected < self.max_results {
+            self.out.write_all(b"--\n")?;
+        }
+        Ok(true)
+    }
 }
 
 pub(crate) fn run<R: Read, W: Write>(

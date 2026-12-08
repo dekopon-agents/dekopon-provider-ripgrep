@@ -1,6 +1,6 @@
 # Dekopon ripgrep provider
 
-`ripgrep.search` is a Low-risk, read-only, idempotent typed capability. It searches **only piped stdin**, using the Rust `grep-regex` and `grep-searcher` reader interface. It neither opens paths nor has filesystem, network, storage, or subprocess grants. Matches and requested context are emitted as human-readable text lines to stdout as the reader advances; no JSON results or virtual documents are accepted.
+`ripgrep.search` is a Low-risk, read-only, idempotent typed capability. It searches **only piped stdin**, using the Rust `grep-regex` and `grep-searcher` reader interface. It neither opens paths nor has filesystem, network, storage, or subprocess grants. Matches and requested context are emitted as human-readable text lines to stdout as the reader advances, with a `--` line between non-adjacent context groups as in rg; no JSON results or virtual documents are accepted.
 
 The closed capability input is:
 
