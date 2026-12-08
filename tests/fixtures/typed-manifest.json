@@ -58,7 +58,7 @@
           },
           "max_results": {
             "default": 100,
-            "description": "Maximum selected lines, not occurrences or context lines.",
+            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count.",
             "format": "uint",
             "maximum": 1000,
             "minimum": 1,
