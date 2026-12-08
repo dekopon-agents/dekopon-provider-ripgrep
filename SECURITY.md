@@ -44,10 +44,11 @@ and context text lines to stdout, without buffering the complete default-mode in
 transcoding, binary detection and mmap are disabled. The matcher bounds regex nesting to 64,
 program size to 4 MiB, DFA cache to 2 MiB, and pattern length to 4,096 UTF-8 bytes; PCRE2,
 look-around and backreferences are unavailable. Context is bounded to eight lines per side,
-`max_results` to 1–1,000 selected lines. The searcher heap limit is 1 MiB: long records fail
-cleanly. **Multiline `-U` reads at most 1 MiB of stdin and fails above it** because cross-line
-matching needs the whole input, as with ripgrep's multiline mode. Over-limit search exits 2
-with a bounded static stderr message; it never emits input or a JSON envelope as an error.
+`max_results` to 1–1,000 matching lines, or matches under `-U`. The searcher heap limit is
+1 MiB: long records fail cleanly. **Multiline `-U` reads at most 1 MiB of stdin and fails above
+it** because cross-line matching needs the whole input, as with ripgrep's multiline mode.
+Over-limit search exits 2 with a bounded static stderr message; it never emits input or a JSON
+envelope as an error.
 
 A match exits 0; valid no-match exits 1 as a guest exit, not a host failure; absent or zero-byte
 required stdin and malformed usage exit 2. A closed stdout reader exits 141 and supersedes other

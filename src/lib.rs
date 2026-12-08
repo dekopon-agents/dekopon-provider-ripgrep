@@ -121,7 +121,7 @@ mod tests {
             fields["max_results"]["description"]
                 .as_str()
                 .unwrap()
-                .contains("selected lines")
+                .contains("spanning lines counts once")
         );
     }
 }

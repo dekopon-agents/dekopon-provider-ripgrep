@@ -58,7 +58,7 @@
           },
           "max_results": {
             "default": 100,
-            "description": "Maximum selected lines, not occurrences or context lines.",
+            "description": "Stop after this many matching lines; with `multiline` and a pattern that can match a line break, after this many matches (one spanning lines counts once, two on one line count twice). Context lines never count.",
             "format": "uint",
             "maximum": 1000,
             "minimum": 1,
