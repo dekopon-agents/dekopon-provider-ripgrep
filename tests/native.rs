@@ -66,7 +66,18 @@ fn multiline_input_over_one_mib_fails_cleanly() {
         serde_json::json!({"pattern":"(?s)a.*z","multiline":true}),
         &b"a\n".repeat(600_000),
     );
-    assert_ne!(result.status, 0);
+    assert_eq!(result.status, 2);
+    assert!(result.stdout.is_empty());
+    assert!(result.stderr.contains("1 MiB"), "{}", result.stderr);
+}
+
+#[test]
+fn a_search_failure_exits_two_not_the_no_match_status() {
+    let result = run(
+        json!({"pattern":"needle"}),
+        &[b"x".repeat(1_100_000), b"\n".to_vec()].concat(),
+    );
+    assert_eq!(result.status, 2);
     assert!(result.stdout.is_empty());
     assert!(result.stderr.contains("1 MiB"), "{}", result.stderr);
 }

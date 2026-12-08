@@ -46,7 +46,7 @@ program size to 4 MiB, DFA cache to 2 MiB, and pattern length to 4,096 UTF-8 byt
 look-around and backreferences are unavailable. Context is bounded to eight lines per side,
 `max_results` to 1–1,000 selected lines. The searcher heap limit is 1 MiB: long records fail
 cleanly. **Multiline `-U` reads at most 1 MiB of stdin and fails above it** because cross-line
-matching needs the whole input, as with ripgrep's multiline mode. Over-limit search exits nonzero
+matching needs the whole input, as with ripgrep's multiline mode. Over-limit search exits 2
 with a bounded static stderr message; it never emits input or a JSON envelope as an error.
 
 A match exits 0; valid no-match exits 1 as a guest exit, not a host failure; absent or zero-byte
