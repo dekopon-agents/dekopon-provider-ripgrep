@@ -17,7 +17,7 @@ const REGEX_NEST_LIMIT: u32 = 64;
 struct LineSink<'a, W> {
     out: &'a mut W,
     selected: usize,
-    max_results: usize,
+    limit: Option<usize>,
 }
 impl<W: Write> LineSink<'_, W> {
     fn line(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -27,11 +27,14 @@ impl<W: Write> LineSink<'_, W> {
         }
         Ok(())
     }
+    fn full(&self) -> bool {
+        self.limit.is_some_and(|limit| self.selected >= limit)
+    }
 }
 impl<W: Write> Sink for LineSink<'_, W> {
     type Error = io::Error;
     fn matched(&mut self, _: &Searcher, mat: &SinkMatch<'_>) -> io::Result<bool> {
-        if self.selected == self.max_results {
+        if self.full() {
             return Ok(false);
         }
         self.line(mat.bytes())?;
@@ -39,13 +42,13 @@ impl<W: Write> Sink for LineSink<'_, W> {
         Ok(true)
     }
     fn context(&mut self, _: &Searcher, context: &SinkContext<'_>) -> io::Result<bool> {
-        if self.selected < self.max_results || *context.kind() == SinkContextKind::After {
+        if !self.full() || *context.kind() == SinkContextKind::After {
             self.line(context.bytes())?;
         }
         Ok(true)
     }
     fn context_break(&mut self, _: &Searcher) -> io::Result<bool> {
-        if self.selected < self.max_results {
+        if !self.full() {
             self.out.write_all(b"--\n")?;
         }
         Ok(true)
@@ -62,7 +65,7 @@ pub(crate) fn run<R: Read, W: Write>(
     let mut sink = LineSink {
         out,
         selected: 0,
-        max_results: input.max_results,
+        limit: input.multiline.then_some(input.max_results),
     };
     searcher
         .search_reader(&matcher, reader, &mut sink)
@@ -99,6 +102,7 @@ fn build_searcher(input: &SearchInput) -> Searcher {
         .before_context(input.context.before)
         .after_context(input.context.after)
         .passthru(false)
+        .max_matches((!input.multiline).then_some(input.max_results as u64))
         .heap_limit(Some(1024 * 1024))
         .memory_map(MmapChoice::never())
         .binary_detection(BinaryDetection::none())

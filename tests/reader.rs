@@ -163,3 +163,22 @@ fn context_groups_are_separated_by_a_dash_dash_line() {
     );
     assert_eq!(out, b"x\nfoo\nbar\ny\n--\nw\nfoo\nbar\nq\n");
 }
+
+#[test]
+fn a_match_inside_the_last_trailing_context_still_prints_with_it() {
+    let (status, out) = search(
+        json!({"pattern":"needle","max_results":1,"context":{"before":0,"after":2}}),
+        b"needle one\nneedle two\nafter\nlater\n",
+    );
+    assert_eq!(status, 0);
+    assert_eq!(out, b"needle one\nneedle two\nafter\n");
+}
+
+#[test]
+fn multiline_limit_counts_selected_lines_not_occurrences() {
+    let (_, out) = search(
+        json!({"pattern":"x|y\\nz","multiline":true,"max_results":2}),
+        b"x x\ngap\nx\n",
+    );
+    assert_eq!(out, b"x x\nx\n");
+}
