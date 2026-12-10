@@ -1,0 +1,135 @@
+{
+  "files": {
+    ".dotfile": "needle dot\n",
+    ".gitignore": "docs/\n",
+    ".hidden/h.txt": "needle hidden\n",
+    "docs/c.md": "no\n",
+    "docs/noeol.md": "needle noeol",
+    "src/B.rs": "x\nneedle B\n",
+    "src/a.rs": "alpha\nneedle one\nbeta\n",
+    "src/bin.dat": "needle\u0000bin\n",
+    "src/sub/b.rs": "needle two\n"
+  },
+  "rows": [
+    {
+      "argv": [
+        "needle",
+        "src/"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "./src"
+      ],
+      "stdout": "./src/B.rs:needle B\n./src/a.rs:needle one\n./src/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "."
+      ],
+      "stdout": "./docs/noeol.md:needle noeol\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-n",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:2:needle B\nsrc/a.rs:2:needle one\nsrc/sub/b.rs:1:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-l",
+        "needle",
+        "."
+      ],
+      "stdout": "./docs/noeol.md\n./src/B.rs\n./src/a.rs\n./src/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-n",
+        "-C1",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs-1-x\nsrc/B.rs:2:needle B\n--\nsrc/a.rs-1-alpha\nsrc/a.rs:2:needle one\nsrc/a.rs-3-beta\n--\nsrc/sub/b.rs:1:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-m1",
+        "e",
+        "src"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "needle one\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/bin.dat"
+      ],
+      "stdout": "binary file matches (found \"\\0\" byte around offset 6)\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/bin.dat",
+        "src/a.rs"
+      ],
+      "stdout": "src/bin.dat: binary file matches (found \"\\0\" byte around offset 6)\nsrc/a.rs:needle one\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        ".hidden"
+      ],
+      "stdout": ".hidden/h.txt:needle hidden\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/a.rs",
+        "nonexist"
+      ],
+      "stdout": "src/a.rs:needle one\n",
+      "status": 2,
+      "stderr": "rg: nonexist: not-found\n"
+    },
+    {
+      "argv": [
+        "zzz",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "needle",
+        "docs/noeol.md"
+      ],
+      "stdout": "needle noeol\n",
+      "status": 0
+    }
+  ]
+}

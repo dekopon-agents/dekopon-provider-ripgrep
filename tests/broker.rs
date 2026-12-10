@@ -1,5 +1,6 @@
+use dekopon_broker_host::BrokerHostError;
 use dekopon_provider_sdk::{CommandRunOutcome, provider};
-use dekopon_provider_sdk_testkit::{BrokerHostLimits, Harness, conformance};
+use dekopon_provider_sdk_testkit::{BrokerHostLimits, Harness, HarnessError, conformance};
 use dekopon_ripgrep_provider::RipgrepProvider;
 use serde_json::json;
 use std::path::PathBuf;
@@ -55,6 +56,33 @@ fn host_limits_and_closed_schema_still_bind() -> TestResult {
     assert!(
         failed.is_err(),
         "fuel refusal is a host error, not guest exit"
+    );
+    Ok(())
+}
+#[test]
+fn search_runs_without_a_storage_grant_and_search_workspace_is_denied_without_one() -> TestResult {
+    let searched = Harness::<RipgrepProvider>::get(component())
+        .stdin(b"needle\n".to_vec())
+        .call("ripgrep.search", json!({"pattern":"needle"}))?;
+    assert_eq!(searched.status, 0);
+    assert_eq!(searched.stdout, b"needle\n");
+    let denied = Harness::<RipgrepProvider>::get(component()).call(
+        "ripgrep.search-workspace",
+        json!({"pattern":"needle","paths":["src"]}),
+    );
+    let Err(HarnessError::Invocation(failure)) = denied else {
+        panic!("a workspace search without a grant must be a host refusal")
+    };
+    assert!(
+        matches!(
+            *failure.error,
+            BrokerHostError::StorageCallRejected {
+                reason: "disabled",
+                ..
+            }
+        ),
+        "{}",
+        failure.error
     );
     Ok(())
 }
