@@ -1,4 +1,4 @@
-use dekopon_broker_host::BrokerHostError;
+use dekopon_broker_host::{BrokerHostError, StorageRejection};
 use dekopon_provider_sdk::{CommandRunOutcome, provider};
 use dekopon_provider_sdk_testkit::{BrokerHostLimits, Harness, HarnessError, conformance};
 use dekopon_ripgrep_provider::RipgrepProvider;
@@ -77,7 +77,7 @@ fn search_runs_without_a_storage_grant_and_search_workspace_is_denied_without_on
         matches!(
             *failure.error,
             BrokerHostError::StorageCallRejected {
-                reason: "disabled",
+                reason: StorageRejection::Disabled,
                 ..
             }
         ),

@@ -608,8 +608,9 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "dekopon-broker-host"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "083f5fcbddd02aafb859b3bbb3bf3f3764733d271141124428fdb0d73465e9fd"
 dependencies = [
  "dekopon-broker-protocol",
  "dekopon-capability",
@@ -633,8 +634,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-broker-protocol"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7564d8255806bc62e37ebc2d90a3f652bfe0b6972a9cd873a8ad9851fb110985"
 dependencies = [
  "base64 0.23.1",
  "dekopon-capability",
@@ -652,8 +654,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-capability"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad70e652d2630e45f0f32eb6a9100bdf30cdaa54498af46a1431a0c43a8d432d"
 dependencies = [
  "dekopon-core",
  "serde",
@@ -663,8 +666,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-core"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "797563505fdaddb8139906f291f87438da02a30ed42090eec18536d19f456581"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -679,8 +683,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-http-host"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2fbd48be558ce74b8799c5c100e2f3bf3e3665dc2c64181cce2239cf2d461ef"
 dependencies = [
  "aho-corasick",
  "base64 0.23.1",
@@ -705,8 +710,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-provider-sdk"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c54e314a639584ac84eda3a5d435215f01df549545b41ef71497e09388c355"
 dependencies = [
  "clap",
  "dekopon-capability",
@@ -720,8 +726,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-provider-sdk-testkit"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f74baf649ad277c81b7bb131cacaae65cdbc3beb994ce43ffc3870ca26efa84"
 dependencies = [
  "axum",
  "dekopon-broker-host",
@@ -761,8 +768,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-storage-host"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e636b34400d0117bdcb100dab36abae4f4e121da3b6c8d0b2c550c13327e949b"
 dependencies = [
  "dekopon-capability",
  "dekopon-core",
@@ -778,8 +786,9 @@ dependencies = [
 
 [[package]]
 name = "dekopon-telemetry"
-version = "0.112.0"
-source = "git+https://github.com/dekopon-agents/dekopon?rev=dee551161d758792f5facccb7ea5eb00eab7c216#dee551161d758792f5facccb7ea5eb00eab7c216"
+version = "0.121.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a3a2ba88a92f0ee5280c319f82a551789031814f97f987a32faf7200bbfaa23"
 dependencies = [
  "opentelemetry",
  "parking_lot",
