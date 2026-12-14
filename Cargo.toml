@@ -2,7 +2,7 @@
 
 [package]
 name = "dekopon-ripgrep-provider"
-version = "0.6.3"
+version = "0.6.4"
 edition = "2024"
 rust-version = "1.98.1"
 license = "MIT OR Apache-2.0"
