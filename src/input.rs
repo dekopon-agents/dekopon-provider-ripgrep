@@ -61,18 +61,119 @@ pub struct SearchInput {
     #[serde(default = "default_max_results")]
     #[schemars(range(min = 1, max = 1000))]
     pub(crate) max_results: usize,
+    /// Prefix each line with its line number, as rg -n does.
+    #[serde(default)]
+    pub(crate) line_number: bool,
+    /// Print `<stdin>` once if anything matches, instead of the lines, as rg -l does.
+    #[serde(default)]
+    pub(crate) files_with_matches: bool,
 }
 const fn default_max_results() -> usize {
     DEFAULT_MAX_RESULTS
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Search files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted."
+)]
+pub struct WorkspaceInput {
+    /// Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot.
+    #[schemars(length(min = 1), inner(length(min = 1)))]
+    pub(crate) paths: Vec<String>,
+    /// One Rust-regex pattern or fixed literal, 1–4096 UTF-8 bytes. PCRE2 look-around and backreferences are unsupported.
+    #[schemars(length(min = 1, max = 4096))]
+    pub(crate) pattern: String,
+    #[serde(default)]
+    pub(crate) mode: SearchMode,
+    #[serde(default)]
+    pub(crate) case: CaseMode,
+    #[serde(default)]
+    pub(crate) word: bool,
+    #[serde(default)]
+    pub(crate) line: bool,
+    #[serde(default)]
+    pub(crate) multiline: bool,
+    #[serde(default)]
+    pub(crate) invert: bool,
+    #[serde(default)]
+    pub(crate) context: Context,
+    /// Stop each file after this many matches, counted as ripgrep -m counts them. No limit when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 1000))]
+    pub(crate) max_results: Option<usize>,
+    /// Prefix each line with its line number, as rg -n does.
+    #[serde(default)]
+    pub(crate) line_number: bool,
+    /// Print each matching file's path once instead of its lines, as rg -l does.
+    #[serde(default)]
+    pub(crate) files_with_matches: bool,
+}
+
+pub(crate) struct Query<'a> {
+    pub(crate) pattern: &'a str,
+    pub(crate) mode: SearchMode,
+    pub(crate) case: CaseMode,
+    pub(crate) word: bool,
+    pub(crate) line: bool,
+    pub(crate) multiline: bool,
+    pub(crate) invert: bool,
+    pub(crate) context: Context,
+    pub(crate) max_results: Option<usize>,
+    pub(crate) line_number: bool,
+    pub(crate) files_with_matches: bool,
+}
+
 impl SearchInput {
-    pub(crate) fn validate(&self) -> Result<(), SearchError> {
+    pub(crate) fn query(&self) -> Result<Query<'_>, SearchError> {
+        Query {
+            pattern: &self.pattern,
+            mode: self.mode,
+            case: self.case,
+            word: self.word,
+            line: self.line,
+            multiline: self.multiline,
+            invert: self.invert,
+            context: self.context,
+            max_results: Some(self.max_results),
+            line_number: self.line_number,
+            files_with_matches: self.files_with_matches,
+        }
+        .validated()
+    }
+}
+
+impl WorkspaceInput {
+    pub(crate) fn query(&self) -> Result<Query<'_>, SearchError> {
+        if self.paths.is_empty() || self.paths.iter().any(String::is_empty) {
+            return Err(error::invalid_input());
+        }
+        Query {
+            pattern: &self.pattern,
+            mode: self.mode,
+            case: self.case,
+            word: self.word,
+            line: self.line,
+            multiline: self.multiline,
+            invert: self.invert,
+            context: self.context,
+            max_results: self.max_results,
+            line_number: self.line_number,
+            files_with_matches: self.files_with_matches,
+        }
+        .validated()
+    }
+}
+
+impl Query<'_> {
+    fn validated(self) -> Result<Self, SearchError> {
         if self.pattern.is_empty()
             || self.pattern.len() > MAX_PATTERN_BYTES
             || self.context.before > MAX_CONTEXT_LINES
             || self.context.after > MAX_CONTEXT_LINES
-            || !(1..=MAX_RESULTS).contains(&self.max_results)
+            || self
+                .max_results
+                .is_some_and(|max| !(1..=MAX_RESULTS).contains(&max))
         {
             return Err(error::invalid_input());
         }
@@ -82,6 +183,6 @@ impl SearchInput {
         {
             return Err(error::invalid_options());
         }
-        Ok(())
+        Ok(self)
     }
 }
