@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- `rg PATTERN PATH...` searches the conversation's workspace under a separate read-only `ripgrep.search-workspace` capability, with ripgrep's path-mode output; `-n`, `-l` and `--sort path`.
+
 ## [0.6.4] - 2026-12-08
 
 ### Fixed
