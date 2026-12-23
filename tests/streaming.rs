@@ -55,3 +55,22 @@ fn real_component_large_input_is_searched_without_documents() {
     assert_eq!(output.status, 0);
     assert_eq!(output.stdout, b"needle\n");
 }
+
+#[test]
+fn real_component_context_over_the_search_limit_is_a_guest_refusal_not_a_trap() {
+    let near = [vec![b'x'; 1_000_000], b"\n".to_vec()].concat();
+    let output = Harness::<RipgrepProvider>::get(component())
+        .stdin([near.repeat(3), b"needle\n".to_vec()].concat())
+        .call(
+            "ripgrep.search",
+            json!({"pattern":"needle","context":{"before":200,"after":200}}),
+        )
+        .expect("context over the limit must not be a host error");
+    assert_eq!(output.status, 2);
+    assert!(output.stdout.is_empty());
+    assert!(
+        output.stderr.contains("the lines kept for -B or -C"),
+        "{}",
+        output.stderr
+    );
+}

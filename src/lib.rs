@@ -127,7 +127,7 @@ mod tests {
         );
         for side in ["before", "after"] {
             assert_eq!(fields["context"]["properties"][side]["minimum"], 0);
-            assert_eq!(fields["context"]["properties"][side]["maximum"], 8);
+            assert_eq!(fields["context"]["properties"][side]["maximum"], 200);
         }
         assert!(
             fields["context"]["description"]

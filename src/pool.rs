@@ -147,7 +147,7 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
             Err(error) => match error.get_ref().and_then(|inner| inner.downcast_ref()) {
                 Some(StorageError { failure, .. }) => self.fail(shown, failure),
                 None => self.errors.push(format!(
-                    "rg: {shown}: a line, or a -U file, exceeds the 1 MiB search limit"
+                    "rg: {shown}: a line, the lines kept for -B or -C, or a -U file, exceeds the 1 MiB search limit"
                 )),
             },
         }

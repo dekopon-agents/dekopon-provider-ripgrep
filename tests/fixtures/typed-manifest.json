@@ -31,13 +31,13 @@
             "properties": {
               "after": {
                 "format": "uint",
-                "maximum": 8,
+                "maximum": 200,
                 "minimum": 0,
                 "type": "integer"
               },
               "before": {
                 "format": "uint",
-                "maximum": 8,
+                "maximum": 200,
                 "minimum": 0,
                 "type": "integer"
               }
@@ -131,13 +131,13 @@
             "properties": {
               "after": {
                 "format": "uint",
-                "maximum": 8,
+                "maximum": 200,
                 "minimum": 0,
                 "type": "integer"
               },
               "before": {
                 "format": "uint",
-                "maximum": 8,
+                "maximum": 200,
                 "minimum": 0,
                 "type": "integer"
               }
