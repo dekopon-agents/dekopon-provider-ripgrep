@@ -3,7 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_PATTERN_BYTES: usize = 4_096;
-pub(crate) const MAX_CONTEXT_LINES: usize = 8;
+pub(crate) const MAX_CONTEXT_LINES: usize = 200;
 pub(crate) const DEFAULT_MAX_RESULTS: usize = 100;
 pub(crate) const MAX_RESULTS: usize = 1_000;
 
@@ -28,9 +28,9 @@ pub(crate) enum CaseMode {
 #[serde(deny_unknown_fields)]
 /// Both counts are required when context is supplied; defaults to zero lines on both sides.
 pub(crate) struct Context {
-    #[schemars(range(min = 0, max = 8))]
+    #[schemars(range(min = 0, max = 200))]
     pub(crate) before: usize,
-    #[schemars(range(min = 0, max = 8))]
+    #[schemars(range(min = 0, max = 200))]
     pub(crate) after: usize,
 }
 

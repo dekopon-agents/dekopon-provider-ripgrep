@@ -44,13 +44,13 @@ pub struct Rg {
     /// Select the lines that do not match
     #[arg(short = 'v', long)]
     invert_match: bool,
-    /// Show NUM lines after each match, 0-8
+    /// Show NUM lines after each match, 0-200
     #[arg(short = 'A', long, value_name = "NUM", value_parser = context_lines())]
     after_context: Option<usize>,
-    /// Show NUM lines before each match, 0-8
+    /// Show NUM lines before each match, 0-200
     #[arg(short = 'B', long, value_name = "NUM", value_parser = context_lines())]
     before_context: Option<usize>,
-    /// Show NUM lines before and after each match, 0-8
+    /// Show NUM lines before and after each match, 0-200
     #[arg(short = 'C', long, value_name = "NUM", value_parser = context_lines())]
     context: Option<usize>,
     /// Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
@@ -174,9 +174,9 @@ Options:
   -x, --line-regexp           Only match whole lines
   -U, --multiline             Let a match span lines
   -v, --invert-match          Select the lines that do not match
-  -A, --after-context <NUM>   Show NUM lines after each match, 0-8
-  -B, --before-context <NUM>  Show NUM lines before each match, 0-8
-  -C, --context <NUM>         Show NUM lines before and after each match, 0-8
+  -A, --after-context <NUM>   Show NUM lines after each match, 0-200
+  -B, --before-context <NUM>  Show NUM lines before each match, 0-200
+  -C, --context <NUM>         Show NUM lines before and after each match, 0-200
   -m, --max-count <NUM>       Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
   -n, --line-number           Show line numbers
   -l, --files-with-matches    Print only the paths with at least one match
@@ -296,7 +296,9 @@ Options:
             (&["-r", "omega", "alpha"], "-r"),
             (&["-foo"], "-f"),
             (&["-C", "many", "alpha"], "many"),
-            (&["-C", "9", "alpha"], "9"),
+            (&["-C", "201", "alpha"], "201 is not in 0..=200"),
+            (&["-A", "201", "alpha", "src"], "201 is not in 0..=200"),
+            (&["-B", "201", "alpha", "src"], "201 is not in 0..=200"),
             (&["-A", "-1", "alpha"], "-1"),
             (&["-m", "0", "alpha"], "0"),
             (&["-m", "1001", "alpha", "src"], "1001"),
@@ -364,8 +366,8 @@ Options:
                 json!({"context":{"before":3,"after":0}}),
             ),
             (
-                &["-C", "8", "alpha"],
-                json!({"context":{"before":8,"after":8}}),
+                &["-C", "200", "alpha"],
+                json!({"context":{"before":200,"after":200}}),
             ),
             (
                 &["--context", "0", "alpha"],
@@ -466,12 +468,12 @@ Options:
         for (words, text, expected) in [
             (&["alpha"][..], "alpha\nbeta\nALPHA\n", "alpha\n"),
             (
-                &["-F", "-i", "-w", "-C", "8", "-m", "1000", "ALPHA"],
+                &["-F", "-i", "-w", "-C", "200", "-m", "1000", "ALPHA"],
                 "alpha\nbeta\nALPHA\n",
                 "alpha\nbeta\nALPHA\n",
             ),
             (
-                &["-S", "-x", "-A", "0", "-B", "8", "alpha"],
+                &["-S", "-x", "-A", "0", "-B", "200", "alpha"],
                 "alpha\nbeta\nALPHA\n",
                 "alpha\nbeta\nALPHA\n",
             ),

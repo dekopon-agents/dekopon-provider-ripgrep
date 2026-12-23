@@ -250,7 +250,49 @@ fn a_file_over_the_search_limit_is_an_error_naming_it_and_the_walk_goes_on() {
     assert_eq!((out.as_str(), status), ("h/b.txt:needle\n", 2));
     assert_eq!(
         stderr,
-        "rg: h/a.txt: a line, or a -U file, exceeds the 1 MiB search limit\n"
+        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 1 MiB search limit\n"
+    );
+}
+
+#[test]
+fn context_prints_as_many_lines_each_side_as_asked() {
+    let mut file = String::new();
+    for number in 1..=601 {
+        file.push_str(if number == 301 { "needle\n" } else { "other\n" });
+    }
+    let tree = Tree::new(&[("a.txt", file.as_bytes())]);
+    for (flag, before, after) in [
+        (["-C", "12"], 12, 12),
+        (["-C", "200"], 200, 200),
+        (["-B", "200"], 200, 0),
+        (["-A", "200"], 0, 200),
+    ] {
+        let expected = (301 - before..=301 + after)
+            .map(|number| match number {
+                301 => "301:needle\n".to_owned(),
+                _ => format!("{number}-other\n"),
+            })
+            .collect::<String>();
+        assert_eq!(
+            rg(&tree, &["-n", flag[0], flag[1], "needle", "a.txt"]),
+            (expected, String::new(), 0),
+            "{flag:?}"
+        );
+    }
+}
+
+#[test]
+fn context_lines_over_the_search_limit_are_an_error_naming_them_and_the_walk_goes_on() {
+    let near = [vec![b'x'; 1_000_000], b"\n".to_vec()].concat();
+    let tree = Tree::new(&[
+        ("h/a.txt", &[near.repeat(3), b"needle\n".to_vec()].concat()),
+        ("h/b.txt", b"needle\n"),
+    ]);
+    let (out, stderr, status) = rg(&tree, &["-C", "200", "needle", "h"]);
+    assert_eq!((out.as_str(), status), ("h/b.txt:needle\n", 2));
+    assert_eq!(
+        stderr,
+        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 1 MiB search limit\n"
     );
 }
 
