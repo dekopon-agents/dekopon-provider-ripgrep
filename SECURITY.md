@@ -23,7 +23,7 @@ workspace only to this capability, read-only, so `ripgrep.search` keeps no stora
 Handwritten provider code performs no WASI filesystem, mmap, network, HTTP, subprocess,
 environment, clock, random or JavaScript operation; the directory walk is over the workspace
 interface. The decoded component imports mandatory `dekopon:stdio/streams@0.1.0` and
-`dekopon:storage/workspace@0.1.2`, and exports `describe`, `invoke`, and `run-command`;
+`dekopon:storage/workspace@0.2.0`, and exports `describe`, `invoke`, and `run-command`;
 `commandWords` is `["rg"]`. Stdin and stdout are host-controlled streams, not grants to files.
 
 `run-command` is the `rg` word. It reads argv and the boolean `stdin-piped` marker only, and either
