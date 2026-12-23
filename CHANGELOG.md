@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0] - 2026-12-23
+
+### Changed
+
+- `rg -A`, `-B` and `-C` take up to 200 lines of context instead of 8, and the 1 MiB refusal names the lines kept for `-B` or `-C` as a cause.
+
 ## [0.8.0] - 2026-12-23
 
 ### Changed
