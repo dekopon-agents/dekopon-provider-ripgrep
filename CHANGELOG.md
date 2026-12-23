@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0] - 2026-12-23
+
+### Changed
+
+- **Breaking:** the provider needs a broker that serves `dekopon:storage` 0.2.0; an older broker does not load it, `rg` over a pipe included. Searches print what they printed in 0.7.0.
+- Update the SDK and test harness to Dekopon 0.128.0.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

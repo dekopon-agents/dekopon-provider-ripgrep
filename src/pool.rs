@@ -166,6 +166,7 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
             Failure::PermissionDenied => "permission-denied",
             Failure::QuotaExceeded(_) => "quota-exceeded",
             Failure::Closed => "closed",
+            Failure::Changed => "changed",
             Failure::Io => "io",
         };
         self.errors.push(format!("rg: {shown}: {failure}"));
