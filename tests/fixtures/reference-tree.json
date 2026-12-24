@@ -8,6 +8,7 @@
     "src/B.rs": "x\nneedle B\n",
     "src/a.rs": "alpha\nneedle one\nbeta\n",
     "src/bin.dat": "needle\u0000bin\n",
+    "src/empty.txt": "",
     "src/sub/b.rs": "needle two\n"
   },
   "rows": [
@@ -126,6 +127,206 @@
     {
       "argv": [
         "needle",
+        "docs/noeol.md"
+      ],
+      "stdout": "needle noeol\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-l",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\nsrc/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-v",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "",
+        "src/empty.txt"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:x\nsrc/B.rs:needle B\nsrc/a.rs:alpha\nsrc/a.rs:needle one\nsrc/a.rs:beta\nsrc/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-n",
+        "",
+        "."
+      ],
+      "stdout": "./docs/c.md:1:no\n./docs/noeol.md:1:needle noeol\n./src/B.rs:1:x\n./src/B.rs:2:needle B\n./src/a.rs:1:alpha\n./src/a.rs:2:needle one\n./src/a.rs:3:beta\n./src/sub/b.rs:1:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-l",
+        "",
+        "."
+      ],
+      "stdout": "./docs/c.md\n./docs/noeol.md\n./src/B.rs\n./src/a.rs\n./src/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-v",
+        "",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-l",
+        "-v",
+        "",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-F",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-F",
+        "-v",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-w",
+        "",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-x",
+        "",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-w",
+        "-v",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-x",
+        "-v",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-U",
+        "-n",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:1:x\nsrc/B.rs:2:needle B\nsrc/a.rs:1:alpha\nsrc/a.rs:2:needle one\nsrc/a.rs:3:beta\nsrc/sub/b.rs:1:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-i",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-S",
+        "",
+        "src/a.rs"
+      ],
+      "stdout": "alpha\nneedle one\nbeta\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-m1",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:x\nsrc/a.rs:alpha\nsrc/sub/b.rs:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-n",
+        "-C1",
+        "-m1",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:1:x\nsrc/B.rs:2:needle B\n--\nsrc/a.rs:1:alpha\nsrc/a.rs:2:needle one\n--\nsrc/sub/b.rs:1:needle two\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "",
+        "src/bin.dat"
+      ],
+      "stdout": "binary file matches (found \"\\0\" byte around offset 6)\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "",
         "docs/noeol.md"
       ],
       "stdout": "needle noeol\n",

@@ -10,9 +10,9 @@ use grep_searcher::{
 };
 use std::io::{self, Read, Write};
 
-const REGEX_PROGRAM_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const REGEX_PROGRAM_BYTES: usize = 4 * 1024 * 1024;
 const DFA_CACHE_BYTES: usize = 2 * 1024 * 1024;
-const REGEX_NEST_LIMIT: u32 = 64;
+pub(crate) const REGEX_NEST_LIMIT: u32 = 64;
 /// The most one line, the lines kept for context, or a `-U` input may take. Past 15552 KiB the
 /// searcher's line buffer grows once more, to about 31 MiB, and a large pattern then runs out of the
 /// host's default 64 MiB of memory. The README, SECURITY.md and both refusals name this number.

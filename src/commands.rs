@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
     args_override_self = true
 )]
 pub struct Rg {
-    /// A Rust regex, or a literal string with -F
+    /// A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
     #[arg(value_name = "PATTERN")]
     pattern: String,
     /// A workspace file or directory to search; - is the piped text
@@ -162,7 +162,7 @@ Search piped text, or files and directories in the workspace, with ripgrep's mat
 Usage: rg [OPTIONS] <PATTERN> [PATH]...
 
 Arguments:
-  <PATTERN>  A Rust regex, or a literal string with -F
+  <PATTERN>  A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
   [PATH]...  A workspace file or directory to search; - is the piped text
 
 Options:
@@ -487,6 +487,13 @@ Options:
             (&["-n", "-C1", "beta"], "alpha\nbeta\n", "1-alpha\n2:beta\n"),
             (&["-n", "-U", "a\\nb"], "x\na\nb\n", "2:a\n3:b\n"),
             (&["-l", "beta"], "alpha\nbeta\nbeta\n", "<stdin>\n"),
+            (&["-n", ""], "alpha\n\nbeta", "1:alpha\n2:\n3:beta\n"),
+            (&["-F", ""], "alpha\n\nbeta", "alpha\n\nbeta\n"),
+            (&["-l", ""], "alpha\n\nbeta", "<stdin>\n"),
+            (&["-w", ""], "alpha\n\nbeta", "\n"),
+            (&["-x", ""], "alpha\n\nbeta", "\n"),
+            (&["-U", "-n", ""], "alpha\n\nbeta", "1:alpha\n2:\n3:beta\n"),
+            (&["-m1", "-C1", ""], "alpha\n\nbeta", "alpha\n\n"),
         ] {
             let output = Native::<RipgrepProvider>::new()
                 .stdin(text.as_bytes().to_vec())
