@@ -107,7 +107,8 @@ class Broker:
         if self.socket.exists():
             self.socket.unlink()
 
-    def run(self, argv, stdin=None):
+    def run(self, argv, stdin=None, early=0):
+        """With `early`, the writer stays open until that many bytes of output have arrived."""
         self.sequence += 1
         invocation = f"rg-verify-{os.getpid()}-{self.sequence}"
         attestation = {
@@ -143,6 +144,8 @@ class Broker:
         if stdin is not None:
             in_read, in_write = socket.socketpair()
             passed.insert(0, in_read)
+            printed = threading.Event()
+            waited = []
 
             def feed():
                 with in_write:
@@ -150,13 +153,18 @@ class Broker:
                         in_write.sendall(stdin)
                     except BrokenPipeError:
                         pass  # The search stopped before the end of its input.
+                    if early:
+                        waited.append(not printed.wait(5))
 
-            threading.Thread(target=feed, daemon=True).start()
+            feeder = threading.Thread(target=feed, daemon=True)
+            feeder.start()
         captured = bytearray()
 
         def drain():
             while chunk := out_read.recv(65536):
                 captured.extend(chunk)
+                if early and len(captured) >= early:
+                    printed.set()
 
         reader = threading.Thread(target=drain)
         reader.start()
@@ -173,6 +181,9 @@ class Broker:
                 end.close()
         reader.join(timeout=30)
         out_read.close()
+        if early:
+            feeder.join(timeout=30)
+            assert waited == [False], (argv, "printed nothing until its writer closed", bytes(captured))
         return bytes(captured), response
 
 
@@ -308,6 +319,13 @@ def main():
             assert invoked(response)["capability"] == "ripgrep.search", response
             assert stdout == b"needle from stdin\n", (stdout, response)
             print("a PATH with piped stdin searches the PATH; - searches stdin")
+            for flags, expected in (
+                ([], b"needle\n"), (["-m", "1"], b"needle\n"), (["-l"], b"<stdin>\n"),
+                (["-C", "2"], b"one\nneedle\nother\n"),
+            ):
+                stdout, response = broker.run([*flags, "needle"], stdin=b"one\nneedle\nother\n", early=len(expected))
+                assert (stdout, status_of(invoked(response)["result"])) == (expected, 0), (flags, stdout, response)
+                print(f"rg {' '.join([*flags, 'needle'])}: printed while its writer was still open")
         finally:
             broker.stop()
         budget = sum(len(text.encode()) for text in REFERENCE["files"].values()) // 2

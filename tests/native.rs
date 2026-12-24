@@ -95,6 +95,24 @@ fn a_search_failure_exits_two_not_the_no_match_status() {
 }
 
 #[test]
+fn the_search_limit_counts_a_newline_and_leaves_room_to_see_the_end() {
+    const LIMIT: usize = 15 * 1024 * 1024;
+    let line = |length: usize| [b"needle ".to_vec(), vec![b'x'; length - 7]].concat();
+    let ended = [line(LIMIT - 1), b"\n".to_vec()].concat();
+    let across = json!({"pattern":"needle(?s:.)","multiline":true});
+    for (input, bytes, status) in [
+        (json!({"pattern":"needle"}), &ended, 0),
+        (json!({"pattern":"needle"}), &line(LIMIT - 1), 0),
+        (json!({"pattern":"needle"}), &line(LIMIT), 2),
+        (across.clone(), &line(LIMIT - 1), 0),
+        (across, &line(LIMIT), 2),
+    ] {
+        let shown = format!("{input}, {} bytes", bytes.len());
+        assert_eq!(run(input, bytes).status, status, "{shown}");
+    }
+}
+
+#[test]
 fn a_long_line_is_searched_like_any_other() {
     let long = [b"y needle ".to_vec(), b"y".repeat(1_400_000)].concat();
     let input = [b"needle 1\n", long.as_slice(), b"\nneedle 3\n"].concat();

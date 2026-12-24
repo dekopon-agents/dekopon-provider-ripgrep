@@ -5,8 +5,8 @@ use crate::{
 use grep_matcher::LineTerminator;
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{
-    BinaryDetection, MmapChoice, Searcher, SearcherBuilder, Sink, SinkContext, SinkFinish,
-    SinkMatch,
+    BinaryDetection, LineIter, MmapChoice, Searcher, SearcherBuilder, Sink, SinkContext,
+    SinkFinish, SinkMatch,
 };
 use std::io::{self, Read, Write};
 
@@ -15,8 +15,10 @@ const DFA_CACHE_BYTES: usize = 2 * 1024 * 1024;
 const REGEX_NEST_LIMIT: u32 = 64;
 /// The most one line, the lines kept for context, or a `-U` input may take. Past 15552 KiB the
 /// searcher's line buffer grows once more, to about 31 MiB, and a large pattern then runs out of the
-/// host's default 64 MiB of memory. The README and both refusals name this number.
+/// host's default 64 MiB of memory. The README, SECURITY.md and both refusals name this number.
 const SEARCH_LIMIT_BYTES: usize = 15 * 1024 * 1024;
+/// The size the searcher's line buffer starts at.
+const KEPT_BYTES: usize = 64 * 1024;
 
 pub(crate) struct Engine<W> {
     matcher: RegexMatcher,
@@ -63,25 +65,53 @@ impl<W: Write> Engine<W> {
             started: false,
         };
         self.searcher
-            .search_reader(&self.matcher, Full(reader), &mut sink)?;
+            .search_reader(&self.matcher, reader, &mut sink)?;
         Ok(sink.matched)
     }
 }
 
-/// Fills the buffer on every read. The searcher rescans the lines kept for `-B` after each read, so
-/// a pipe's small reads would spend the host's fuel on them.
-struct Full<R>(R);
+/// Piped text. The searcher rescans the lines it keeps for `-B` after every read, so once those
+/// outgrow [`KEPT_BYTES`], a pipe's small reads would spend the host's fuel on them, and a read waits
+/// to fill the buffer. Any other read returns what has arrived, so a match prints while the writer is
+/// still open.
+struct Piped<R> {
+    reader: R,
+    before: usize,
+    /// Bytes in the last whole run of `before` lines, and in the run being read: together, at least
+    /// the lines kept.
+    previous: usize,
+    current: usize,
+    /// Lines in the run being read.
+    lines: usize,
+}
 
-impl<R: Read> Read for Full<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut filled = 0;
-        while filled < buf.len() {
-            match self.0.read(&mut buf[filled..])? {
-                0 => break,
-                n => filled += n,
+impl<R> Piped<R> {
+    fn keep(&mut self, bytes: &[u8]) {
+        for line in LineIter::new(b'\n', bytes) {
+            self.current += line.len();
+            self.lines += usize::from(line.ends_with(b"\n"));
+            if self.lines == self.before {
+                self.previous = std::mem::take(&mut self.current);
+                self.lines = 0;
             }
         }
-        Ok(filled)
+    }
+}
+
+impl<R: Read> Read for Piped<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.before == 0 {
+            return self.reader.read(buf);
+        }
+        let mut filled = 0;
+        loop {
+            let n = self.reader.read(&mut buf[filled..])?;
+            self.keep(&buf[filled..filled + n]);
+            filled += n;
+            if n == 0 || filled == buf.len() || self.previous + self.current <= KEPT_BYTES {
+                return Ok(filled);
+            }
+        }
     }
 }
 
@@ -180,8 +210,16 @@ pub(crate) fn run<R: Read, W: Write>(
     reader: R,
     out: &mut W,
 ) -> Result<bool, SearchError> {
-    Engine::new(query, out)?
-        .search("<stdin>", false, BinaryDetection::none(), reader)
+    let mut engine = Engine::new(query, out)?;
+    let piped = Piped {
+        reader,
+        before: engine.searcher.before_context(),
+        previous: 0,
+        current: 0,
+        lines: 0,
+    };
+    engine
+        .search("<stdin>", false, BinaryDetection::none(), piped)
         .map_err(|_| error::search_failed())
 }
 
@@ -227,4 +265,83 @@ fn build_searcher(query: &Query<'_>) -> Searcher {
         .encoding(None)
         .bom_sniffing(false)
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::SearchInput;
+    use std::collections::VecDeque;
+
+    /// A pipe whose writer stays open: a read past what has arrived would wait for ever.
+    struct Open(VecDeque<Vec<u8>>);
+
+    impl Read for Open {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let Some(chunk) = self.0.front_mut() else {
+                return Err(io::Error::other("waited for the writer"));
+            };
+            let n = buf.len().min(chunk.len());
+            buf[..n].copy_from_slice(&chunk[..n]);
+            chunk.drain(..n);
+            if chunk.is_empty() {
+                self.0.pop_front();
+            }
+            Ok(n)
+        }
+    }
+
+    /// What prints before `rg` waits for the writer, and whether it finished without waiting.
+    fn early(input: serde_json::Value, chunks: &[&[u8]]) -> (String, bool) {
+        let input: SearchInput = serde_json::from_value(input).expect("valid input");
+        let query = input.query().expect("valid query");
+        let mut out = Vec::new();
+        let pipe = Open(chunks.iter().map(|chunk| chunk.to_vec()).collect());
+        let finished = run(&query, pipe, &mut out).is_ok();
+        (String::from_utf8(out).expect("text"), finished)
+    }
+
+    #[test]
+    fn a_match_prints_while_the_writer_is_still_open() {
+        use serde_json::json;
+        let text: &[&[u8]] = &[b"one\n", b"needle\nother\n"];
+        for (input, printed, finished) in [
+            (json!({"pattern":"needle"}), "needle\n", false),
+            (
+                json!({"pattern":"needle","max_results":1}),
+                "needle\n",
+                true,
+            ),
+            (
+                json!({"pattern":"needle","files_with_matches":true}),
+                "<stdin>\n",
+                true,
+            ),
+            (
+                json!({"pattern":"needle","max_results":1,"context":{"before":0,"after":1}}),
+                "needle\nother\n",
+                true,
+            ),
+            (
+                json!({"pattern":"needle","context":{"before":200,"after":200}}),
+                "one\nneedle\nother\n",
+                false,
+            ),
+        ] {
+            let shown = input.to_string();
+            assert_eq!(
+                early(input, text),
+                (printed.to_owned(), finished),
+                "{shown}"
+            );
+        }
+    }
+
+    #[test]
+    fn long_lines_already_passed_do_not_hold_a_match_back() {
+        let long = [vec![b'x'; KEPT_BYTES * 2], b"\n".to_vec()].concat();
+        let input = serde_json::json!({"pattern":"needle","context":{"before":1,"after":0}});
+        let (printed, _) = early(input, &[&long, b"a\n", b"b\n", b"needle\n"]);
+        assert_eq!(printed, "b\nneedle\n");
+    }
 }

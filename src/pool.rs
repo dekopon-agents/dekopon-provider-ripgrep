@@ -184,18 +184,23 @@ struct Reader<'a, P: Pool> {
 
 impl<P: Pool> Read for Reader<'_, P> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.at == self.chunk.len() && !self.end {
-            self.chunk = self
-                .pool
-                .read_at(&self.file, self.offset, READ_BYTES)
-                .map_err(io::Error::other)?;
-            self.at = 0;
-            self.offset += self.chunk.len() as u64;
-            self.end = self.chunk.is_empty();
+        let mut filled = 0;
+        while filled < buf.len() && !self.end {
+            if self.at == self.chunk.len() {
+                self.chunk = self
+                    .pool
+                    .read_at(&self.file, self.offset, READ_BYTES)
+                    .map_err(io::Error::other)?;
+                self.at = 0;
+                self.offset += self.chunk.len() as u64;
+                self.end = self.chunk.is_empty();
+                continue;
+            }
+            let n = (buf.len() - filled).min(self.chunk.len() - self.at);
+            buf[filled..filled + n].copy_from_slice(&self.chunk[self.at..self.at + n]);
+            filled += n;
+            self.at += n;
         }
-        let n = buf.len().min(self.chunk.len() - self.at);
-        buf[..n].copy_from_slice(&self.chunk[self.at..self.at + n]);
-        self.at += n;
-        Ok(n)
+        Ok(filled)
     }
 }
