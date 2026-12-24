@@ -13,6 +13,10 @@ use std::io::{self, Read, Write};
 const REGEX_PROGRAM_BYTES: usize = 4 * 1024 * 1024;
 const DFA_CACHE_BYTES: usize = 2 * 1024 * 1024;
 const REGEX_NEST_LIMIT: u32 = 64;
+/// The most one line, the lines kept for context, or a `-U` input may take. Past 15552 KiB the
+/// searcher's line buffer grows once more, to about 31 MiB, and a large pattern then runs out of the
+/// host's default 64 MiB of memory. The README and both refusals name this number.
+const SEARCH_LIMIT_BYTES: usize = 15 * 1024 * 1024;
 
 pub(crate) struct Engine<W> {
     matcher: RegexMatcher,
@@ -59,8 +63,25 @@ impl<W: Write> Engine<W> {
             started: false,
         };
         self.searcher
-            .search_reader(&self.matcher, reader, &mut sink)?;
+            .search_reader(&self.matcher, Full(reader), &mut sink)?;
         Ok(sink.matched)
+    }
+}
+
+/// Fills the buffer on every read. The searcher rescans the lines kept for `-B` after each read, so
+/// a pipe's small reads would spend the host's fuel on them.
+struct Full<R>(R);
+
+impl<R: Read> Read for Full<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut filled = 0;
+        while filled < buf.len() {
+            match self.0.read(&mut buf[filled..])? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        Ok(filled)
     }
 }
 
@@ -200,7 +221,7 @@ fn build_searcher(query: &Query<'_>) -> Searcher {
         .passthru(false)
         .line_number(query.line_number)
         .max_matches(max_matches)
-        .heap_limit(Some(1024 * 1024))
+        .heap_limit(Some(SEARCH_LIMIT_BYTES))
         .memory_map(MmapChoice::never())
         .binary_detection(BinaryDetection::none())
         .encoding(None)

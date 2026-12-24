@@ -242,15 +242,33 @@ fn reads_stitch_across_host_slices() {
 }
 
 #[test]
+fn a_long_line_is_searched_like_any_other() {
+    let long = format!("y needle {}", "y".repeat(1_400_000));
+    let file = format!("needle 1\n{long}\nneedle 3\n");
+    let tree = Tree::new(&[("src/a.rb", b"needle a\n"), ("src/m.yml", file.as_bytes())]);
+    let (out, stderr, status) = rg(&tree, &["-n", "needle", "src"]);
+    assert_eq!((stderr.as_str(), status), ("", 0));
+    assert!(
+        out == format!(
+            "src/a.rb:1:needle a\nsrc/m.yml:1:needle 1\nsrc/m.yml:2:{long}\nsrc/m.yml:3:needle 3\n"
+        )
+    );
+    assert_eq!(
+        rg(&tree, &["absent", "src"]),
+        (String::new(), "\n".to_owned(), 1)
+    );
+}
+
+#[test]
 fn a_file_over_the_search_limit_is_an_error_naming_it_and_the_walk_goes_on() {
-    let mut long = vec![b'x'; 1_100_000];
+    let mut long = vec![b'x'; 15_800_000];
     long.push(b'\n');
     let tree = Tree::new(&[("h/a.txt", &long), ("h/b.txt", b"needle\n")]);
     let (out, stderr, status) = rg(&tree, &["needle", "h"]);
     assert_eq!((out.as_str(), status), ("h/b.txt:needle\n", 2));
     assert_eq!(
         stderr,
-        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 1 MiB search limit\n"
+        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 15 MiB search limit; the rest of this file was not searched\n"
     );
 }
 
@@ -283,7 +301,7 @@ fn context_prints_as_many_lines_each_side_as_asked() {
 
 #[test]
 fn context_lines_over_the_search_limit_are_an_error_naming_them_and_the_walk_goes_on() {
-    let near = [vec![b'x'; 1_000_000], b"\n".to_vec()].concat();
+    let near = [vec![b'x'; 6_000_000], b"\n".to_vec()].concat();
     let tree = Tree::new(&[
         ("h/a.txt", &[near.repeat(3), b"needle\n".to_vec()].concat()),
         ("h/b.txt", b"needle\n"),
@@ -292,7 +310,7 @@ fn context_lines_over_the_search_limit_are_an_error_naming_them_and_the_walk_goe
     assert_eq!((out.as_str(), status), ("h/b.txt:needle\n", 2));
     assert_eq!(
         stderr,
-        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 1 MiB search limit\n"
+        "rg: h/a.txt: a line, the lines kept for -B or -C, or a -U file, exceeds the 15 MiB search limit; the rest of this file was not searched\n"
     );
 }
 
