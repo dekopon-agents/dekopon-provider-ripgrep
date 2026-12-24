@@ -58,7 +58,7 @@ fn real_component_large_input_is_searched_without_documents() {
 
 #[test]
 fn real_component_context_over_the_search_limit_is_a_guest_refusal_not_a_trap() {
-    let near = [vec![b'x'; 1_000_000], b"\n".to_vec()].concat();
+    let near = [vec![b'x'; 6_000_000], b"\n".to_vec()].concat();
     let output = Harness::<RipgrepProvider>::get(component())
         .stdin([near.repeat(3), b"needle\n".to_vec()].concat())
         .call(
@@ -73,4 +73,18 @@ fn real_component_context_over_the_search_limit_is_a_guest_refusal_not_a_trap() 
         "{}",
         output.stderr
     );
+}
+
+#[test]
+fn real_component_keeps_long_context_lines_from_a_pipe_within_the_host_fuel() {
+    let line = [vec![b'x'; 19_999], b"\n".to_vec()].concat();
+    let output = Harness::<RipgrepProvider>::get(component())
+        .stdin([line.repeat(750), b"needle\n".to_vec()].concat())
+        .call(
+            "ripgrep.search",
+            json!({"pattern":"needle","context":{"before":200,"after":0}}),
+        )
+        .expect("long context lines must not spend the host's fuel");
+    assert_eq!((output.status, output.stderr.as_str()), (0, ""));
+    assert!(output.stdout == [line.repeat(200), b"needle\n".to_vec()].concat());
 }

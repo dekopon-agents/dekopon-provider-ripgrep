@@ -39,7 +39,7 @@ The security boundary is the validated component plus a correctly configured Dek
 - for `ripgrep.search-workspace` the host also enforces the pool, read-only access, and the
   per-invocation storage budgets (bytes read, host calls); past one it fails the invocation;
 - the provider enforces closed search options, pattern/context/count limits, regex
-  nesting/program/cache limits, and a 1 MiB grep-searcher heap limit;
+  nesting/program/cache limits, and a 15 MiB grep-searcher heap limit;
 - the broker separately authenticates callers, authorizes each capability, and constrains an
   invocation. The component itself grants nothing.
 
@@ -60,13 +60,13 @@ without buffering the complete default-mode input. BOM sniffing, transcoding and
 Binary detection is off for stdin; for workspace files it is ripgrep's: a walked file stops at a
 NUL byte, and a file named as an operand reports a NUL instead of printing its lines. The matcher
 bounds regex nesting to 64, program size to 4 MiB, DFA cache to 2 MiB, and pattern length to 4,096 UTF-8 bytes; PCRE2,
-look-around and backreferences are unavailable. Context is bounded to eight lines per side,
+look-around and backreferences are unavailable. Context is bounded to 200 lines per side,
 `max_results` to 1–1,000 matches as ripgrep `-m` counts them (matching lines, or under `-U`
-possibly each occurrence). The searcher heap limit is 1 MiB: long records fail cleanly.
-**When the `-U` pattern can match a newline, multiline search reads at most 1 MiB of stdin, or of
-each file, and fails above it** because cross-line matching needs the whole input, as with
+possibly each occurrence). The searcher heap limit is 15 MiB: longer records fail cleanly.
+**When the `-U` pattern can match a newline, multiline search takes stdin, or each file,
+only under 15 MiB, and fails from there up** because cross-line matching needs the whole input, as with
 ripgrep's multiline mode. A `-U` pattern that cannot match a newline is searched line by line under
-the 1 MiB line limit, reads past 1 MiB, and prints what native rg prints. Over-limit search exits
+the 15 MiB line limit, reads past 15 MiB, and prints what native rg prints. Over-limit search exits
 2 with a bounded stderr message naming at most the workspace path and the limit; it never emits
 input or a JSON envelope as an error.
 

@@ -63,7 +63,7 @@ pub(crate) fn search_failed() -> SearchError {
     SearchError {
         code: Code::new("search-failed").exiting(2),
         message: Cow::Borrowed(
-            "search failed: a line, the lines kept for -B or -C, or -U input, exceeds the 1 MiB search limit, or a reader failed",
+            "search failed: a line, the lines kept for -B or -C, or -U input, exceeds the 15 MiB search limit, or a reader failed; the rest of the input was not searched",
         ),
     }
 }

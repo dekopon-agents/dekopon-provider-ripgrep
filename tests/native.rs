@@ -61,25 +61,66 @@ fn closed_schema_and_invalid_options_exit_without_search() {
 }
 
 #[test]
-fn multiline_input_over_one_mib_fails_cleanly() {
+fn multiline_input_over_the_search_limit_fails_cleanly() {
     let result = run(
         serde_json::json!({"pattern":"(?s)a.*z","multiline":true}),
-        &b"a\n".repeat(600_000),
+        &b"a\n".repeat(8_000_000),
     );
     assert_eq!(result.status, 2);
     assert!(result.stdout.is_empty());
-    assert!(result.stderr.contains("1 MiB"), "{}", result.stderr);
+    assert!(
+        result.stderr.contains(
+            "15 MiB search limit, or a reader failed; the rest of the input was not searched"
+        ),
+        "{}",
+        result.stderr
+    );
 }
 
 #[test]
 fn a_search_failure_exits_two_not_the_no_match_status() {
     let result = run(
         json!({"pattern":"needle"}),
-        &[b"x".repeat(1_100_000), b"\n".to_vec()].concat(),
+        &[b"x".repeat(15_800_000), b"\n".to_vec()].concat(),
     );
     assert_eq!(result.status, 2);
     assert!(result.stdout.is_empty());
-    assert!(result.stderr.contains("1 MiB"), "{}", result.stderr);
+    assert!(
+        result.stderr.contains(
+            "15 MiB search limit, or a reader failed; the rest of the input was not searched"
+        ),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn the_search_limit_counts_a_newline_and_leaves_room_to_see_the_end() {
+    const LIMIT: usize = 15 * 1024 * 1024;
+    let line = |length: usize| [b"needle ".to_vec(), vec![b'x'; length - 7]].concat();
+    let ended = [line(LIMIT - 1), b"\n".to_vec()].concat();
+    let across = json!({"pattern":"needle(?s:.)","multiline":true});
+    for (input, bytes, status) in [
+        (json!({"pattern":"needle"}), &ended, 0),
+        (json!({"pattern":"needle"}), &line(LIMIT - 1), 0),
+        (json!({"pattern":"needle"}), &line(LIMIT), 2),
+        (across.clone(), &line(LIMIT - 1), 0),
+        (across, &line(LIMIT), 2),
+    ] {
+        let shown = format!("{input}, {} bytes", bytes.len());
+        assert_eq!(run(input, bytes).status, status, "{shown}");
+    }
+}
+
+#[test]
+fn a_long_line_is_searched_like_any_other() {
+    let long = [b"y needle ".to_vec(), b"y".repeat(1_400_000)].concat();
+    let input = [b"needle 1\n", long.as_slice(), b"\nneedle 3\n"].concat();
+    let result = run(json!({"pattern":"needle"}), &input);
+    assert_eq!((result.status, result.stderr.as_str()), (0, ""));
+    assert!(result.stdout == input);
+    let result = run(json!({"pattern":"absent"}), &input);
+    assert_eq!((result.status, result.stderr.trim()), (1, ""));
 }
 
 #[test]

@@ -107,7 +107,8 @@ class Broker:
         if self.socket.exists():
             self.socket.unlink()
 
-    def run(self, argv, stdin=None):
+    def run(self, argv, stdin=None, early=0):
+        """With `early`, the writer stays open until that many bytes of output have arrived."""
         self.sequence += 1
         invocation = f"rg-verify-{os.getpid()}-{self.sequence}"
         attestation = {
@@ -142,14 +143,28 @@ class Broker:
         passed = [out_write]
         if stdin is not None:
             in_read, in_write = socket.socketpair()
-            in_write.sendall(stdin)
-            in_write.close()
             passed.insert(0, in_read)
+            printed = threading.Event()
+            waited = []
+
+            def feed():
+                with in_write:
+                    try:
+                        in_write.sendall(stdin)
+                    except BrokenPipeError:
+                        pass  # The search stopped before the end of its input.
+                    if early:
+                        waited.append(not printed.wait(5))
+
+            feeder = threading.Thread(target=feed, daemon=True)
+            feeder.start()
         captured = bytearray()
 
         def drain():
             while chunk := out_read.recv(65536):
                 captured.extend(chunk)
+                if early and len(captured) >= early:
+                    printed.set()
 
         reader = threading.Thread(target=drain)
         reader.start()
@@ -160,11 +175,15 @@ class Broker:
                 [struct.pack(">I", len(frame)) + frame],
                 [(socket.SOL_SOCKET, socket.SCM_RIGHTS, descriptors)],
             )
+            response = read_frame(connection)
+            # Closed only now: macOS can drop the input of a socket whose one reference is in flight.
             for end in passed:
                 end.close()
-            response = read_frame(connection)
         reader.join(timeout=30)
         out_read.close()
+        if early:
+            feeder.join(timeout=30)
+            assert waited == [False], (argv, "printed nothing until its writer closed", bytes(captured))
         return bytes(captured), response
 
 
@@ -222,6 +241,58 @@ def reference_files():
     return {path: text.encode() for path, text in REFERENCE["files"].items()}
 
 
+SEARCH_LIMIT = 15 * MIB
+LIMITED = "the lines kept for -B or -C, or"
+
+
+def long_lines(home):
+    """A long line is searched; one past the search limit is a refusal that costs no other file."""
+    broker = Broker(home, {
+        "maxFileBytes": 32 * MIB, "maxNamespaceBytes": 256 * MIB, "maxReadBytesPerInvocation": 64 * MIB,
+    })
+
+    def check(argv, status, expected, message="", stdin=None):
+        stdout, response = broker.run(argv, stdin=stdin)
+        result = invoked(response)["result"]
+        said = (result.get("detail") or {}).get("message", "").strip()
+        where = f"rg {' '.join(argv)}{' < pipe' if stdin else ''}"
+        assert status_of(result) == status, (where, len(stdout), response)
+        assert stdout == expected, (where, len(stdout), stdout[:80], response)
+        assert (message in said and "was not searched" in said) if message else not said, (where, response)
+        print(f"{where}: status {status}, {len(stdout)} bytes")
+
+    try:
+        long = b"y needle " + b"y" * 1_400_000
+        recorded = b"needle 1\n" + long + b"\nneedle 3\n"
+        near = b"x" * (SEARCH_LIMIT - 200_000) + b" needle\n"
+        over = b"x" * (SEARCH_LIMIT + 10) + b"\nneedle\n"
+        kept = (b"x" * 99_999 + b"\n") * 160 + b"needle\n"
+        fill(pool_tree(home), {
+            "long/a.rb": b"needle a\n", "long/m.yml": recorded,
+            "near/a.txt": near, "near/z.txt": b"needle z\n",
+            "over/a.txt": over, "over/z.txt": b"needle z\n",
+            "kept/a.txt": kept, "kept/z.txt": b"needle z\n",
+        })
+        check(["-n", "needle", "long"], 0, b"long/a.rb:1:needle a\nlong/m.yml:1:needle 1\nlong/m.yml:2:"
+              + long + b"\nlong/m.yml:3:needle 3\n")
+        check(["absent", "long"], 1, b"")
+        check(["needle"], 0, recorded, stdin=recorded)
+        check(["absent"], 1, b"", stdin=recorded)
+        for flags in ([], ["-B", "200"], ["-C", "200"], ["-U"]):
+            pattern = "needle( z)?\\n" if flags == ["-U"] else "needle"
+            gap = b"--\n" if flags and flags != ["-U"] else b""
+            check([*flags, pattern, "near"], 0, b"near/a.txt:" + near + gap + b"near/z.txt:needle z\n")
+            check([*flags, pattern], 0, near, stdin=near)
+            check([*flags, pattern, "over"], 2, b"over/z.txt:needle z\n", f"over/a.txt: a line, {LIMITED}")
+            check([*flags, pattern], 2, b"", LIMITED, stdin=over)
+        for flag in ("-B", "-C"):
+            check([flag, "200", "needle", "kept"], 2, b"kept/z.txt:needle z\n", LIMITED)
+        # A pattern this large leaves the least memory for the line buffer.
+        check(["-i", r"\w{120} needle|needle z", "over"], 2, b"over/z.txt:needle z\n", LIMITED)
+    finally:
+        broker.stop()
+
+
 def main():
     version = subprocess.run([BROKER, "--version"], capture_output=True, text=True, timeout=25)
     assert version.stdout.strip() == VERSION, version.stdout
@@ -248,6 +319,13 @@ def main():
             assert invoked(response)["capability"] == "ripgrep.search", response
             assert stdout == b"needle from stdin\n", (stdout, response)
             print("a PATH with piped stdin searches the PATH; - searches stdin")
+            for flags, expected in (
+                ([], b"needle\n"), (["-m", "1"], b"needle\n"), (["-l"], b"<stdin>\n"),
+                (["-C", "2"], b"one\nneedle\nother\n"),
+            ):
+                stdout, response = broker.run([*flags, "needle"], stdin=b"one\nneedle\nother\n", early=len(expected))
+                assert (stdout, status_of(invoked(response)["result"])) == (expected, 0), (flags, stdout, response)
+                print(f"rg {' '.join([*flags, 'needle'])}: printed while its writer was still open")
         finally:
             broker.stop()
         budget = sum(len(text.encode()) for text in REFERENCE["files"].values()) // 2
@@ -259,6 +337,7 @@ def main():
             print(f"a {budget}-byte read budget refuses `rg needle .`: {result['outcome']}, {result.get('error')}")
         finally:
             broker.stop()
+        long_lines(home)
     finally:
         temporary.cleanup()
 
