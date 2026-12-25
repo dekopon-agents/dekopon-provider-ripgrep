@@ -1,4 +1,4 @@
-use crate::error::{self, SearchError};
+use crate::error::{Refusal, SearchError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -40,8 +40,8 @@ pub(crate) struct Context {
     description = "Search only piped stdin. No filesystem path or document input is accepted."
 )]
 pub struct SearchInput {
-    /// One Rust-regex pattern or fixed literal, 1–4096 UTF-8 bytes. PCRE2 look-around and backreferences are unsupported.
-    #[schemars(length(min = 1, max = 4096))]
+    /// One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.
+    #[schemars(length(min = 0, max = 4096))]
     pub(crate) pattern: String,
     #[serde(default)]
     pub(crate) mode: SearchMode,
@@ -81,8 +81,8 @@ pub struct WorkspaceInput {
     /// Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot.
     #[schemars(length(min = 1), inner(length(min = 1)))]
     pub(crate) paths: Vec<String>,
-    /// One Rust-regex pattern or fixed literal, 1–4096 UTF-8 bytes. PCRE2 look-around and backreferences are unsupported.
-    #[schemars(length(min = 1, max = 4096))]
+    /// One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.
+    #[schemars(length(min = 0, max = 4096))]
     pub(crate) pattern: String,
     #[serde(default)]
     pub(crate) mode: SearchMode,
@@ -139,14 +139,18 @@ impl SearchInput {
             line_number: self.line_number,
             files_with_matches: self.files_with_matches,
         }
-        .validated()
+        .validated(Vec::new())
     }
 }
 
 impl WorkspaceInput {
     pub(crate) fn query(&self) -> Result<Query<'_>, SearchError> {
-        if self.paths.is_empty() || self.paths.iter().any(String::is_empty) {
-            return Err(error::invalid_input());
+        let mut refusals = Vec::new();
+        if self.paths.is_empty() {
+            refusals.push(Refusal::NoPaths);
+        }
+        if self.paths.iter().any(String::is_empty) {
+            refusals.push(Refusal::EmptyPath);
         }
         Query {
             pattern: &self.pattern,
@@ -161,28 +165,47 @@ impl WorkspaceInput {
             line_number: self.line_number,
             files_with_matches: self.files_with_matches,
         }
-        .validated()
+        .validated(refusals)
     }
 }
 
 impl Query<'_> {
-    fn validated(self) -> Result<Self, SearchError> {
-        if self.pattern.is_empty()
-            || self.pattern.len() > MAX_PATTERN_BYTES
-            || self.context.before > MAX_CONTEXT_LINES
-            || self.context.after > MAX_CONTEXT_LINES
-            || self
-                .max_results
-                .is_some_and(|max| !(1..=MAX_RESULTS).contains(&max))
-        {
-            return Err(error::invalid_input());
+    fn validated(self, mut refusals: Vec<Refusal>) -> Result<Self, SearchError> {
+        if self.pattern.len() > MAX_PATTERN_BYTES {
+            refusals.push(Refusal::PatternTooLong {
+                bytes: self.pattern.len(),
+            });
         }
-        if (self.word && self.line)
-            || (self.multiline && self.line)
-            || (self.multiline && self.invert)
-        {
-            return Err(error::invalid_options());
+        for (side, lines) in [
+            ("before", self.context.before),
+            ("after", self.context.after),
+        ] {
+            if lines > MAX_CONTEXT_LINES {
+                refusals.push(Refusal::Context { side, lines });
+            }
         }
-        Ok(self)
+        if let Some(count) = self.max_results
+            && !(1..=MAX_RESULTS).contains(&count)
+        {
+            refusals.push(Refusal::MaxResults { count });
+        }
+        for (clash, one, other) in [
+            (self.word && self.line, "-w (word)", "-x (line)"),
+            (self.multiline && self.line, "-U (multiline)", "-x (line)"),
+            (
+                self.multiline && self.invert,
+                "-U (multiline)",
+                "-v (invert)",
+            ),
+        ] {
+            if clash {
+                refusals.push(Refusal::Clash { one, other });
+            }
+        }
+        if refusals.is_empty() {
+            Ok(self)
+        } else {
+            Err(SearchError::refused(&refusals))
+        }
     }
 }

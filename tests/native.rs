@@ -147,3 +147,84 @@ fn downstream_closed_stdout_exits_141_without_error_text() {
     assert_eq!(exit.status, 141);
     assert!(exit.stderr.is_empty());
 }
+
+#[test]
+fn an_inverted_empty_pattern_matches_nothing() {
+    let result = run(json!({"pattern":"","invert":true}), b"alpha\n\nbeta");
+    assert_eq!((result.status, result.stdout.as_slice()), (1, &b""[..]));
+}
+
+#[test]
+fn each_refused_part_of_typed_input_is_named_with_its_value_and_limit() {
+    // Two-byte letters: the limit counts bytes.
+    let long = "\u{e9}".repeat(2_049);
+    for (input, expected) in [
+        (
+            json!({"pattern":long}),
+            "rg: the pattern is 4098 bytes; the most allowed is 4096",
+        ),
+        (
+            json!({"pattern":"x","context":{"before":201,"after":0}}),
+            "rg: context.before is 201; it takes 0 to 200",
+        ),
+        (
+            json!({"pattern":"x","context":{"before":0,"after":999}}),
+            "rg: context.after is 999; it takes 0 to 200",
+        ),
+        (
+            json!({"pattern":"x","max_results":0}),
+            "rg: max_results is 0; it takes 1 to 1000",
+        ),
+        (
+            json!({"pattern":"x","max_results":1001}),
+            "rg: max_results is 1001; it takes 1 to 1000",
+        ),
+        (
+            json!({"pattern":"x","word":true,"line":true}),
+            "rg: -w (word) and -x (line) cannot be used together",
+        ),
+        (
+            json!({"pattern":"x","multiline":true,"line":true}),
+            "rg: -U (multiline) and -x (line) cannot be used together",
+        ),
+        (
+            json!({"pattern":"x","multiline":true,"invert":true}),
+            "rg: -U (multiline) and -v (invert) cannot be used together",
+        ),
+        (
+            json!({"pattern":"x","max_results":0,"word":true,"line":true}),
+            "rg: max_results is 0; it takes 1 to 1000\nrg: -w (word) and -x (line) cannot be used together",
+        ),
+    ] {
+        let result = run(input, b"x\n");
+        assert_eq!((result.status, result.stdout.as_slice()), (2, &b""[..]));
+        assert_eq!(result.stderr.trim_end(), expected);
+    }
+}
+
+#[test]
+fn the_longest_pattern_and_the_largest_counts_are_searched() {
+    let longest = "x".repeat(4_096);
+    let result = run(
+        json!({"pattern":longest,"context":{"before":200,"after":200},"max_results":1000}),
+        format!("{longest}\n").as_bytes(),
+    );
+    assert_eq!((result.status, result.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_pattern_that_does_not_build_is_told_every_cause_and_never_echoed() {
+    for pattern in [
+        "secret(".to_owned(),
+        "secret\nsecret".to_owned(),
+        format!("{}secret{}", "(".repeat(65), ")".repeat(65)),
+        r"secret\w{1000}".to_owned(),
+    ] {
+        let result = run(json!({"pattern":pattern}), b"x\n");
+        assert_eq!((result.status, result.stdout.as_slice()), (2, &b""[..]));
+        assert_eq!(
+            result.stderr.trim_end(),
+            "rg: the pattern is not valid Rust regex syntax, matches a newline without -U, nests deeper than 64 levels, or compiles to more than 4 MiB"
+        );
+    }
+}

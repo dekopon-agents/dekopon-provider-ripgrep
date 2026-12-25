@@ -3,6 +3,9 @@ use std::fmt;
 
 use dekopon_provider_sdk::provider::{Code, Failure};
 
+use crate::input::{MAX_CONTEXT_LINES, MAX_PATTERN_BYTES, MAX_RESULTS};
+use crate::search::{REGEX_NEST_LIMIT, REGEX_PROGRAM_BYTES};
+
 /// Local search failure; no sensitive input is included in its diagnostics.
 #[derive(Debug)]
 pub struct SearchError {
@@ -22,26 +25,81 @@ impl Failure for SearchError {
     }
 }
 
-pub(crate) fn invalid_input() -> SearchError {
-    SearchError {
-        code: Code::INVALID_INPUT,
-        message: Cow::Borrowed("input does not match the closed schema or option limits"),
+/// One part of the input that is refused. It carries sizes and names, never the pattern or a path.
+pub(crate) enum Refusal {
+    PatternTooLong {
+        bytes: usize,
+    },
+    NoPaths,
+    EmptyPath,
+    Context {
+        side: &'static str,
+        lines: usize,
+    },
+    MaxResults {
+        count: usize,
+    },
+    Clash {
+        one: &'static str,
+        other: &'static str,
+    },
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::PatternTooLong { bytes } => write!(
+                f,
+                "rg: the pattern is {bytes} bytes; the most allowed is {MAX_PATTERN_BYTES}"
+            ),
+            Self::NoPaths => f.write_str("rg: paths is empty; it takes at least 1 path"),
+            Self::EmptyPath => {
+                f.write_str("rg: a PATH is empty; name a file or directory, or . for the workspace")
+            }
+            Self::Context { side, lines } => write!(
+                f,
+                "rg: context.{side} is {lines}; it takes 0 to {MAX_CONTEXT_LINES}"
+            ),
+            Self::MaxResults { count } => {
+                write!(f, "rg: max_results is {count}; it takes 1 to {MAX_RESULTS}")
+            }
+            Self::Clash { one, other } => {
+                write!(f, "rg: {one} and {other} cannot be used together")
+            }
+        }
     }
 }
 
-pub(crate) fn invalid_options() -> SearchError {
-    SearchError {
-        code: Code::USAGE,
-        message: Cow::Borrowed("the requested search option combination is not supported"),
+impl SearchError {
+    /// Every refused part, one sentence a line.
+    pub(crate) fn refused(refusals: &[Refusal]) -> Self {
+        let only_clashes = refusals
+            .iter()
+            .all(|refusal| matches!(refusal, Refusal::Clash { .. }));
+        Self {
+            code: if only_clashes {
+                Code::USAGE
+            } else {
+                Code::INVALID_INPUT
+            },
+            message: Cow::Owned(
+                refusals
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+        }
     }
 }
 
 pub(crate) fn invalid_pattern() -> SearchError {
     SearchError {
         code: Code::USAGE,
-        message: Cow::Borrowed(
-            "pattern is invalid or exceeds the configured regex complexity limits",
-        ),
+        message: Cow::Owned(format!(
+            "rg: the pattern is not valid Rust regex syntax, matches a newline without -U, nests deeper than {REGEX_NEST_LIMIT} levels, or compiles to more than {} MiB",
+            REGEX_PROGRAM_BYTES / (1024 * 1024)
+        )),
     }
 }
 

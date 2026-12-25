@@ -2,7 +2,7 @@ use dekopon_provider_sdk::CommandRunOutcome;
 use dekopon_provider_sdk::provider::workspace::{
     DirEntry, EntryKind, EntryStat, Failure, Listing, StorageError,
 };
-use dekopon_provider_sdk::provider::{self, Failure as _};
+use dekopon_provider_sdk::provider::{self, Code, Failure as _};
 use dekopon_ripgrep_provider::{Pool, RipgrepProvider, WorkspaceInput, search};
 use std::collections::BTreeMap;
 
@@ -334,6 +334,59 @@ fn files_with_matches_under_invert_prints_each_path_once() {
             rg(&tree, words),
             (expected.to_owned(), String::new(), 0),
             "{words:?}"
+        );
+    }
+}
+
+#[test]
+fn a_pattern_too_long_and_an_empty_path_are_each_named_with_status_two() {
+    let long = "x".repeat(5_000);
+    let too_long = "rg: the pattern is 5000 bytes; the most allowed is 4096\n";
+    let empty_path = "rg: a PATH is empty; name a file or directory, or . for the workspace\n";
+    for (words, expected) in [
+        (&[long.as_str(), "src"][..], too_long.to_owned()),
+        (&["needle", ""], empty_path.to_owned()),
+        (&["needle", "src", ""], empty_path.to_owned()),
+        (&[&long, ""], format!("{empty_path}{too_long}")),
+    ] {
+        assert_eq!(
+            rg(&Tree::reference(), words),
+            (String::new(), expected, 2),
+            "{words:?}"
+        );
+    }
+}
+
+#[test]
+fn typed_workspace_input_names_an_empty_path_list_and_counts_out_of_range() {
+    let input: WorkspaceInput = serde_json::from_value(serde_json::json!({
+        "paths": [], "pattern": "", "context": {"before": 0, "after": 201}, "max_results": 0,
+    }))
+    .unwrap();
+    let mut out = Vec::new();
+    let error = search(&input, &Tree::reference(), &mut out).unwrap_err();
+    assert!(out.is_empty());
+    assert_eq!(error.code(), Code::INVALID_INPUT);
+    assert_eq!(
+        error.to_string(),
+        "rg: paths is empty; it takes at least 1 path\nrg: context.after is 201; it takes 0 to 200\nrg: max_results is 0; it takes 1 to 1000"
+    );
+}
+
+#[test]
+fn options_that_cannot_combine_are_a_usage_refusal_naming_both() {
+    for (words, expected) in [
+        (["-w", "-x"], "-w (word) and -x (line)"),
+        (["-U", "-x"], "-U (multiline) and -x (line)"),
+        (["-U", "-v"], "-U (multiline) and -v (invert)"),
+    ] {
+        assert_eq!(
+            rg(&Tree::reference(), &[words[0], words[1], "", "src"]),
+            (
+                String::new(),
+                format!("rg: {expected} cannot be used together\n"),
+                2
+            )
         );
     }
 }

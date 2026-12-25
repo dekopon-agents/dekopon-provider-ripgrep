@@ -87,9 +87,9 @@
             "type": "boolean"
           },
           "pattern": {
-            "description": "One Rust-regex pattern or fixed literal, 1–4096 UTF-8 bytes. PCRE2 look-around and backreferences are unsupported.",
+            "description": "One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.",
             "maxLength": 4096,
-            "minLength": 1,
+            "minLength": 0,
             "type": "string"
           },
           "word": {
@@ -198,9 +198,9 @@
             "type": "array"
           },
           "pattern": {
-            "description": "One Rust-regex pattern or fixed literal, 1–4096 UTF-8 bytes. PCRE2 look-around and backreferences are unsupported.",
+            "description": "One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.",
             "maxLength": 4096,
-            "minLength": 1,
+            "minLength": 0,
             "type": "string"
           },
           "word": {

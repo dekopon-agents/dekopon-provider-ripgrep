@@ -112,7 +112,7 @@ mod tests {
         assert_eq!(schema["required"], serde_json::json!(["pattern"]));
         assert!(fields.get("documents").is_none());
         assert!(fields.get("paths").is_none());
-        assert_eq!(fields["pattern"]["minLength"], 1);
+        assert_eq!(fields["pattern"]["minLength"], 0);
         assert_eq!(fields["pattern"]["maxLength"], 4096);
         assert!(
             fields["pattern"]["description"]
@@ -153,6 +153,7 @@ mod tests {
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(schema["required"], serde_json::json!(["paths", "pattern"]));
         assert!(fields.get("documents").is_none());
+        assert_eq!(fields["pattern"]["minLength"], 0);
         assert_eq!(fields["paths"]["minItems"], 1);
         assert_eq!(fields["paths"]["items"]["minLength"], 1);
         assert!(fields["max_results"].get("default").is_none());
