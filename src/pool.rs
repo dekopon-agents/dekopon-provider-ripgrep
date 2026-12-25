@@ -1,9 +1,12 @@
 use crate::error::{self, SearchError};
+use crate::glob::NamePattern;
 use crate::input::WorkspaceInput;
 use crate::search::Engine;
 use dekopon_provider_sdk::provider::workspace::{EntryKind, Failure, File, Listing, StorageError};
 use dekopon_provider_sdk::provider::{Storage, Workspace};
 use grep_searcher::BinaryDetection;
+use ignore::Match;
+use ignore::overrides::Override;
 use std::io::{self, Read, Write};
 
 const READ_BYTES: u32 = 256 * 1024;
@@ -43,11 +46,17 @@ pub fn search<P: Pool, W: Write>(
     let mut walk = Walk {
         pool,
         engine: Engine::new(&query, out)?,
-        many: input.paths.len() > 1,
+        globs: query.globs,
+        many: false,
         matched: false,
         errors: Vec::new(),
     };
+    let mut paths = Vec::new();
     for path in &input.paths {
+        paths.extend(walk.expand(path));
+    }
+    walk.many = paths.len() > 1;
+    for path in &paths {
         walk.operand(path).map_err(|_| error::search_failed())?;
     }
     if !walk.errors.is_empty() {
@@ -62,18 +71,112 @@ pub fn search<P: Pool, W: Write>(
 struct Walk<'a, P, W> {
     pool: &'a P,
     engine: Engine<W>,
+    globs: Override,
     many: bool,
     matched: bool,
     errors: Vec<String>,
 }
 
+/// The workspace path that `shown` names.
+fn lookup(shown: &str) -> String {
+    shown
+        .split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 impl<P: Pool, W: Write> Walk<'_, P, W> {
+    /// The paths Bash would pass for `path`: itself, or, when it names nothing and has a pattern in it,
+    /// every path the pattern matches, in byte order.
+    fn expand(&mut self, path: &str) -> Vec<String> {
+        let as_typed = vec![path.to_owned()];
+        let parts = path
+            .split_inclusive('/')
+            .map(|part| (part, NamePattern::parse(part.trim_end_matches('/'))))
+            .collect::<Vec<_>>();
+        if parts.iter().all(|(_, pattern)| pattern.is_none()) {
+            return as_typed;
+        }
+        let Err(StorageError {
+            failure: Failure::NotFound | Failure::NotADirectory | Failure::NameTooLong,
+            ..
+        }) = self.pool.open(&lookup(path))
+        else {
+            return as_typed;
+        };
+        let mut found = vec![String::new()];
+        let mut listed = false;
+        for (part, pattern) in &parts {
+            listed = pattern.is_some();
+            if let Some(pattern) = pattern {
+                let mut deeper = Vec::new();
+                for dir in &found {
+                    self.names(dir, pattern, part.ends_with('/'), &mut deeper);
+                }
+                found = deeper;
+            } else {
+                for path in &mut found {
+                    path.push_str(part);
+                }
+            }
+        }
+        if !listed {
+            found.retain(|path| self.exists(path));
+        }
+        found.sort_unstable();
+        if found.is_empty() { as_typed } else { found }
+    }
+
+    /// Adds each name in `dir` that `pattern` matches; before a `/`, only the directories.
+    fn names(&mut self, dir: &str, pattern: &NamePattern, slash: bool, found: &mut Vec<String>) {
+        let lookup = lookup(dir);
+        let mut cursor = None;
+        loop {
+            let page = match self.pool.list(&lookup, cursor.as_deref()) {
+                Ok(page) => page,
+                Err(error) => {
+                    self.unless_absent(if dir.is_empty() { "." } else { dir }, &error.failure);
+                    return;
+                }
+            };
+            found.extend(
+                page.entries
+                    .iter()
+                    .filter(|entry| !slash || entry.stat.kind == EntryKind::Directory)
+                    .filter(|entry| pattern.matches(&entry.name))
+                    .map(|entry| format!("{dir}{}{}", entry.name, if slash { "/" } else { "" })),
+            );
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => return,
+            }
+        }
+    }
+
+    fn exists(&mut self, path: &str) -> bool {
+        match self.pool.open(&lookup(path)) {
+            Ok(_) => !path.ends_with('/'),
+            Err(StorageError {
+                failure: Failure::IsADirectory,
+                ..
+            }) => true,
+            Err(error) => {
+                self.unless_absent(path, &error.failure);
+                false
+            }
+        }
+    }
+
+    /// While a pattern is expanded, a path that is not there is no match; any other failure is told.
+    fn unless_absent(&mut self, shown: &str, failure: &Failure) {
+        if !matches!(failure, Failure::NotFound | Failure::NotADirectory) {
+            self.fail(shown, failure);
+        }
+    }
+
     fn operand(&mut self, shown: &str) -> io::Result<()> {
-        let lookup = shown
-            .split('/')
-            .filter(|part| !matches!(*part, "" | "."))
-            .collect::<Vec<_>>()
-            .join("/");
+        let lookup = lookup(shown);
         match self.pool.open(&lookup) {
             Ok(file) => self.file(shown, self.many, BinaryDetection::convert(0), file),
             Err(StorageError {
@@ -98,18 +201,21 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
                 }
             };
             for entry in page.entries {
-                if entry.name.starts_with('.') {
-                    continue;
+                let child_lookup = if lookup.is_empty() {
+                    entry.name.clone()
+                } else {
+                    format!("{lookup}/{}", entry.name)
+                };
+                let is_dir = entry.stat.kind == EntryKind::Directory;
+                match self.globs.matched(&child_lookup, is_dir) {
+                    Match::Ignore(_) => continue,
+                    Match::None if entry.name.starts_with('.') => continue,
+                    Match::None | Match::Whitelist(_) => {}
                 }
                 let child = if shown.ends_with('/') {
                     format!("{shown}{}", entry.name)
                 } else {
                     format!("{shown}/{}", entry.name)
-                };
-                let child_lookup = if lookup.is_empty() {
-                    entry.name
-                } else {
-                    format!("{lookup}/{}", entry.name)
                 };
                 match entry.stat.kind {
                     EntryKind::Directory => self.directory(&child, &child_lookup)?,

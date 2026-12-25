@@ -1,5 +1,6 @@
 mod commands;
 mod error;
+mod glob;
 mod input;
 mod pool;
 mod search;
@@ -137,12 +138,13 @@ mod tests {
         );
         assert_eq!(fields["max_results"]["minimum"], 1);
         assert_eq!(fields["max_results"]["maximum"], 1000);
-        assert_eq!(fields["max_results"]["default"], 100);
+        assert!(fields["max_results"].get("default").is_none());
+        assert!(fields.get("globs").is_none());
         assert!(
             fields["max_results"]["description"]
                 .as_str()
                 .unwrap()
-                .contains("counted as ripgrep -m counts them")
+                .contains("When absent, 100, or no limit with `count`")
         );
         let workspace = &manifest.capabilities[1];
         assert_eq!(workspace.id.as_str(), "ripgrep.search-workspace");
@@ -157,8 +159,10 @@ mod tests {
         assert_eq!(fields["paths"]["minItems"], 1);
         assert_eq!(fields["paths"]["items"]["minLength"], 1);
         assert!(fields["max_results"].get("default").is_none());
+        assert_eq!(fields["globs"]["maxItems"], 64);
+        assert_eq!(fields["globs"]["items"]["maxLength"], 1024);
         for (name, cap) in [("search", cap), ("search-workspace", workspace)] {
-            for flag in ["line_number", "files_with_matches"] {
+            for flag in ["line_number", "files_with_matches", "count"] {
                 assert_eq!(
                     cap.input_schema["properties"][flag]["default"], false,
                     "{name}"

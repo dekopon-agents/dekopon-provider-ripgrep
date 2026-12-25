@@ -13,11 +13,12 @@ and never by replacing bytes already published under an existing one.
 search options, never text or a path, and it declares no import beyond stdio.
 
 `ripgrep.search-workspace` searches the conversation's workspace pool. Its closed JSON proposal
-supplies search options and `paths`, workspace paths, never text. It reads the pool through
+supplies search options, `paths`, workspace paths, and `globs`, never text. It reads the pool through
 `dekopon:storage/workspace` only (`open`, `read-at` and `list`) and calls nothing that writes. The
 pool is the one the broker prepared from the attested conversation; nothing in the proposal names
 it. Each path is an argv word the guest passes to `open` or `list` after dropping `.` and empty
-components; the host checks it against the pool and refuses `..`. The broker grants the
+components, or, when it names nothing and holds `*`, `?` or `[...]`, a name `list` returned; the host
+checks it against the pool and refuses `..`. The broker grants the
 workspace only to this capability, read-only, so `ripgrep.search` keeps no storage.
 
 Handwritten provider code performs no WASI filesystem, mmap, network, HTTP, subprocess,
@@ -29,8 +30,8 @@ interface. The decoded component imports mandatory `dekopon:stdio/streams@0.1.0`
 `run-command` is the `rg` word. It reads argv and the boolean `stdin-piped` marker only, and either
 renders clap help/version/usage — which authorizes nothing — or proposes `ripgrep.search` (no
 `PATH`, or `PATH` `-`) or `ripgrep.search-workspace` (any other `PATH`), authorized by the broker
-exactly as a direct call. No filesystem flag (`-g`, `-t`, `--hidden`, `-u`, `--no-ignore` and the
-rest) is accepted.
+exactly as a direct call. `-g` only narrows which files a directory walk opens, and may name a
+dotfile. No other filesystem flag (`-t`, `--hidden`, `-u`, `--no-ignore` and the rest) is accepted.
 
 The security boundary is the validated component plus a correctly configured Dekopon host:
 
@@ -38,7 +39,7 @@ The security boundary is the validated component plus a correctly configured Dek
   350,000,000 fuel for release invocations, and a 30-second deadline; stdout is a stream;
 - for `ripgrep.search-workspace` the host also enforces the pool, read-only access, and the
   per-invocation storage budgets (bytes read, host calls); past one it fails the invocation;
-- the provider enforces closed search options, pattern/context/count limits, regex
+- the provider enforces closed search options, pattern/context/count limits, 64 globs of 1,024 bytes, regex
   nesting/program/cache limits, and a 15 MiB grep-searcher heap limit;
 - the broker separately authenticates callers, authorizes each capability, and constrains an
   invocation. The component itself grants nothing.
@@ -57,7 +58,7 @@ after parsing; producers must emit unique keys. No JSON result envelope is retur
 `grep_searcher::Searcher::search_reader` consumes the stdin reader, or a reader over `read-at`
 slices of one workspace file, and writes selected matching and context text lines to stdout,
 without buffering the complete default-mode input. BOM sniffing, transcoding and mmap are disabled.
-Binary detection is off for stdin; for workspace files it is ripgrep's: a walked file stops at a
+Binary detection is off for stdin, except that `count` ends a line at a NUL byte as ripgrep does; for workspace files it is ripgrep's: a walked file stops at a
 NUL byte, and a file named as an operand reports a NUL instead of printing its lines. The matcher
 bounds regex nesting to 64, program size to 4 MiB, DFA cache to 2 MiB, and pattern length to 4,096 UTF-8 bytes; PCRE2,
 look-around and backreferences are unavailable. Context is bounded to 200 lines per side,
@@ -67,7 +68,8 @@ possibly each occurrence). The searcher heap limit is 15 MiB: longer records fai
 only under 15 MiB, and fails from there up** because cross-line matching needs the whole input, as with
 ripgrep's multiline mode. A `-U` pattern that cannot match a newline is searched line by line under
 the 15 MiB line limit, reads past 15 MiB, and prints what native rg prints. Over-limit search exits
-2 with a bounded stderr message naming at most the workspace path and the limit; it never emits
+2 with a bounded stderr message naming at most the workspace path and the limit (a glob that does
+not parse is named too); it never emits
 input or a JSON envelope as an error.
 
 A match exits 0; valid no-match exits 1 as a guest exit, not a host failure; absent or zero-byte

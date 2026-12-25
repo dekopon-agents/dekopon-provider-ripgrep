@@ -1,8 +1,8 @@
 use crate::{
     error::{self, SearchError},
-    input::{CaseMode, Query, SearchMode},
+    input::{CaseMode, Output, Query, SearchMode},
 };
-use grep_matcher::LineTerminator;
+use grep_matcher::{LineTerminator, Matcher};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{
     BinaryDetection, LineIter, MmapChoice, Searcher, SearcherBuilder, Sink, SinkContext,
@@ -19,6 +19,8 @@ pub(crate) const REGEX_NEST_LIMIT: u32 = 64;
 const SEARCH_LIMIT_BYTES: usize = 15 * 1024 * 1024;
 /// The size the searcher's line buffer starts at.
 const KEPT_BYTES: usize = 64 * 1024;
+/// How far past a `-U` match ripgrep looks when it counts the matches in it.
+const LOOK_AHEAD_BYTES: usize = 128;
 
 pub(crate) struct Engine<W> {
     matcher: RegexMatcher,
@@ -28,7 +30,7 @@ pub(crate) struct Engine<W> {
 
 struct Printer<W> {
     out: W,
-    files_with_matches: bool,
+    output: Output,
     separate_files: bool,
     printed: bool,
 }
@@ -40,8 +42,8 @@ impl<W: Write> Engine<W> {
             searcher: build_searcher(query),
             printer: Printer {
                 out,
-                files_with_matches: query.files_with_matches,
-                separate_files: !query.files_with_matches
+                output: query.output,
+                separate_files: query.output == Output::Lines
                     && (query.context.before > 0 || query.context.after > 0),
                 printed: false,
             },
@@ -58,9 +60,11 @@ impl<W: Write> Engine<W> {
         self.searcher.set_binary_detection(binary);
         let mut sink = FileSink {
             printer: &mut self.printer,
+            matcher: &self.matcher,
             name,
             prefix,
             matched: false,
+            count: 0,
             binary: false,
             started: false,
         };
@@ -117,9 +121,11 @@ impl<R: Read> Read for Piped<R> {
 
 struct FileSink<'a, W> {
     printer: &'a mut Printer<W>,
+    matcher: &'a RegexMatcher,
     name: &'a str,
     prefix: bool,
     matched: bool,
+    count: u64,
     binary: bool,
     started: bool,
 }
@@ -147,16 +153,43 @@ impl<W: Write> FileSink<'_, W> {
         }
         Ok(())
     }
+
+    /// What `-c` adds for one match: its line, or, when a `-U` pattern can span lines, each match in
+    /// them, as ripgrep counts.
+    fn counted(&self, searcher: &Searcher, mat: &SinkMatch<'_>) -> io::Result<u64> {
+        if !searcher.multi_line_with_matcher(self.matcher) {
+            return Ok(1);
+        }
+        let range = mat.bytes_range_in_buffer();
+        let buffer = mat.buffer();
+        let buffer = &buffer[..buffer.len().min(range.end + LOOK_AHEAD_BYTES)];
+        let mut count = 0;
+        self.matcher
+            .find_iter_at(buffer, range.start, |found| {
+                let inside = found.start() < range.end;
+                count += u64::from(inside);
+                inside
+            })
+            .map_err(io::Error::other)?;
+        Ok(count.max(1))
+    }
 }
 
 impl<W: Write> Sink for FileSink<'_, W> {
     type Error = io::Error;
-    fn matched(&mut self, _: &Searcher, mat: &SinkMatch<'_>) -> io::Result<bool> {
+    fn matched(&mut self, searcher: &Searcher, mat: &SinkMatch<'_>) -> io::Result<bool> {
         self.matched = true;
-        if self.printer.files_with_matches {
-            self.printer.out.write_all(self.name.as_bytes())?;
-            self.printer.out.write_all(b"\n")?;
-            return Ok(false);
+        match self.printer.output {
+            Output::Lines => {}
+            Output::Paths => {
+                self.printer.out.write_all(self.name.as_bytes())?;
+                self.printer.out.write_all(b"\n")?;
+                return Ok(false);
+            }
+            Output::Count => {
+                self.count += self.counted(searcher, mat)?;
+                return Ok(true);
+            }
         }
         if self.binary {
             return Ok(false);
@@ -183,18 +216,33 @@ impl<W: Write> Sink for FileSink<'_, W> {
         Ok(true)
     }
     fn finish(&mut self, searcher: &Searcher, finish: &SinkFinish) -> io::Result<()> {
-        let Some(offset) = finish.binary_byte_offset() else {
-            return Ok(());
-        };
-        if !self.matched || self.printer.files_with_matches {
+        let quit = searcher.binary_detection().quit_byte().is_some();
+        let binary = finish.binary_byte_offset();
+        let out = &mut self.printer.out;
+        if self.printer.output == Output::Count {
+            // A walked file stops at its first NUL byte, so its count would be short: as in ripgrep,
+            // it has none and does not match.
+            self.matched &= !(quit && binary.is_some());
+            if self.matched {
+                if self.prefix {
+                    out.write_all(self.name.as_bytes())?;
+                    out.write_all(b":")?;
+                }
+                writeln!(out, "{}", self.count)?;
+            }
             return Ok(());
         }
-        let out = &mut self.printer.out;
+        let Some(offset) = binary else {
+            return Ok(());
+        };
+        if !self.matched || self.printer.output == Output::Paths {
+            return Ok(());
+        }
         if self.prefix {
             out.write_all(self.name.as_bytes())?;
             out.write_all(b": ")?;
         }
-        let what = if searcher.binary_detection().quit_byte().is_some() {
+        let what = if quit {
             "WARNING: stopped searching binary file after match"
         } else {
             "binary file matches"
@@ -218,8 +266,13 @@ pub(crate) fn run<R: Read, W: Write>(
         current: 0,
         lines: 0,
     };
+    // Lines are printed whatever bytes they hold. ripgrep counts a NUL byte as the end of a line.
+    let binary = match query.output {
+        Output::Lines | Output::Paths => BinaryDetection::none(),
+        Output::Count => BinaryDetection::convert(0),
+    };
     engine
-        .search("<stdin>", false, BinaryDetection::none(), piped)
+        .search("<stdin>", false, binary, piped)
         .map_err(|_| error::search_failed())
 }
 
@@ -245,10 +298,11 @@ fn build_matcher(query: &Query<'_>) -> Result<RegexMatcher, SearchError> {
         .map_err(|_| error::invalid_pattern())
 }
 fn build_searcher(query: &Query<'_>) -> Searcher {
-    let (context, max_matches) = if query.files_with_matches {
-        (Default::default(), Some(1))
-    } else {
-        (query.context, query.max_results.map(|max| max as u64))
+    let max_results = query.max_results.map(|max| max as u64);
+    let (context, max_matches) = match query.output {
+        Output::Lines => (query.context, max_results),
+        Output::Paths => (Default::default(), Some(1)),
+        Output::Count => (Default::default(), max_results),
     };
     SearcherBuilder::new()
         .line_terminator(LineTerminator::byte(b'\n'))

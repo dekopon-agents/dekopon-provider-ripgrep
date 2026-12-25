@@ -3,10 +3,10 @@ use std::fmt;
 
 use dekopon_provider_sdk::provider::{Code, Failure};
 
-use crate::input::{MAX_CONTEXT_LINES, MAX_PATTERN_BYTES, MAX_RESULTS};
+use crate::input::{MAX_CONTEXT_LINES, MAX_GLOB_BYTES, MAX_GLOBS, MAX_PATTERN_BYTES, MAX_RESULTS};
 use crate::search::{REGEX_NEST_LIMIT, REGEX_PROGRAM_BYTES};
 
-/// Local search failure; no sensitive input is included in its diagnostics.
+/// Local search failure. Its message may name a path or a glob, never the pattern or searched text.
 #[derive(Debug)]
 pub struct SearchError {
     code: Code,
@@ -25,7 +25,8 @@ impl Failure for SearchError {
     }
 }
 
-/// One part of the input that is refused. It carries sizes and names, never the pattern or a path.
+/// One part of the input that is refused. It carries sizes and names, and a glob that does not parse,
+/// never the pattern or a path.
 pub(crate) enum Refusal {
     PatternTooLong {
         bytes: usize,
@@ -39,6 +40,13 @@ pub(crate) enum Refusal {
     MaxResults {
         count: usize,
     },
+    TooManyGlobs {
+        count: usize,
+    },
+    GlobTooLong {
+        bytes: usize,
+    },
+    Glob(ignore::Error),
     Clash {
         one: &'static str,
         other: &'static str,
@@ -63,6 +71,15 @@ impl fmt::Display for Refusal {
             Self::MaxResults { count } => {
                 write!(f, "rg: max_results is {count}; it takes 1 to {MAX_RESULTS}")
             }
+            Self::TooManyGlobs { count } => write!(
+                f,
+                "rg: -g is given {count} times; the most allowed is {MAX_GLOBS}"
+            ),
+            Self::GlobTooLong { bytes } => write!(
+                f,
+                "rg: a -g GLOB is {bytes} bytes; the most allowed is {MAX_GLOB_BYTES}"
+            ),
+            Self::Glob(error) => write!(f, "rg: {error}"),
             Self::Clash { one, other } => {
                 write!(f, "rg: {one} and {other} cannot be used together")
             }

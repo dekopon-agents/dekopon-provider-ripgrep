@@ -1,4 +1,6 @@
 use crate::error::{Refusal, SearchError};
+use crate::glob;
+use ignore::overrides::Override;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -6,6 +8,8 @@ pub(crate) const MAX_PATTERN_BYTES: usize = 4_096;
 pub(crate) const MAX_CONTEXT_LINES: usize = 200;
 pub(crate) const DEFAULT_MAX_RESULTS: usize = 100;
 pub(crate) const MAX_RESULTS: usize = 1_000;
+pub(crate) const MAX_GLOBS: usize = 64;
+pub(crate) const MAX_GLOB_BYTES: usize = 1_024;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -57,19 +61,19 @@ pub struct SearchInput {
     pub(crate) invert: bool,
     #[serde(default)]
     pub(crate) context: Context,
-    /// Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count.
-    #[serde(default = "default_max_results")]
+    /// Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. When absent, 100, or no limit with `count`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 1000))]
-    pub(crate) max_results: usize,
+    pub(crate) max_results: Option<usize>,
     /// Prefix each line with its line number, as rg -n does.
     #[serde(default)]
     pub(crate) line_number: bool,
     /// Print `<stdin>` once if anything matches, instead of the lines, as rg -l does.
     #[serde(default)]
     pub(crate) files_with_matches: bool,
-}
-const fn default_max_results() -> usize {
-    DEFAULT_MAX_RESULTS
+    /// Print how many lines match instead of the lines, as rg -c does; nothing when none does. Not with `files_with_matches`.
+    #[serde(default)]
+    pub(crate) count: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
@@ -78,7 +82,7 @@ const fn default_max_results() -> usize {
     description = "Search files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted."
 )]
 pub struct WorkspaceInput {
-    /// Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot.
+    /// Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot. A path with `*`, `?` or `[…]` that names nothing is expanded as Bash does it, one level for each `/`.
     #[schemars(length(min = 1), inner(length(min = 1)))]
     pub(crate) paths: Vec<String>,
     /// One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.
@@ -108,6 +112,38 @@ pub struct WorkspaceInput {
     /// Print each matching file's path once instead of its lines, as rg -l does.
     #[serde(default)]
     pub(crate) files_with_matches: bool,
+    /// Print how many lines match in each file that has any, instead of the lines, as rg -c does. Not with `files_with_matches`.
+    #[serde(default)]
+    pub(crate) count: bool,
+    /// Which files a directory walk searches, as rg -g does: a glob includes, one after `!` leaves out, and the last that matches wins. Matched from the workspace root; one without `/` matches a name at any depth. At most 64, each up to 1024 bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 64), inner(length(max = 1024)))]
+    pub(crate) globs: Vec<String>,
+}
+
+/// What is printed for the lines that match.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Output {
+    Lines,
+    Paths,
+    Count,
+}
+
+impl Output {
+    fn new(files_with_matches: bool, count: bool, refusals: &mut Vec<Refusal>) -> Self {
+        match (files_with_matches, count) {
+            (false, false) => Self::Lines,
+            (true, false) => Self::Paths,
+            (false, true) => Self::Count,
+            (true, true) => {
+                refusals.push(Refusal::Clash {
+                    one: "-l (files_with_matches)",
+                    other: "-c (count)",
+                });
+                Self::Count
+            }
+        }
+    }
 }
 
 pub(crate) struct Query<'a> {
@@ -121,11 +157,14 @@ pub(crate) struct Query<'a> {
     pub(crate) context: Context,
     pub(crate) max_results: Option<usize>,
     pub(crate) line_number: bool,
-    pub(crate) files_with_matches: bool,
+    pub(crate) output: Output,
+    pub(crate) globs: Override,
 }
 
 impl SearchInput {
     pub(crate) fn query(&self) -> Result<Query<'_>, SearchError> {
+        let mut refusals = Vec::new();
+        let output = Output::new(self.files_with_matches, self.count, &mut refusals);
         Query {
             pattern: &self.pattern,
             mode: self.mode,
@@ -135,11 +174,14 @@ impl SearchInput {
             multiline: self.multiline,
             invert: self.invert,
             context: self.context,
-            max_results: Some(self.max_results),
+            max_results: self
+                .max_results
+                .or((output != Output::Count).then_some(DEFAULT_MAX_RESULTS)),
             line_number: self.line_number,
-            files_with_matches: self.files_with_matches,
+            output,
+            globs: Override::empty(),
         }
-        .validated(Vec::new())
+        .validated(refusals)
     }
 }
 
@@ -152,6 +194,8 @@ impl WorkspaceInput {
         if self.paths.iter().any(String::is_empty) {
             refusals.push(Refusal::EmptyPath);
         }
+        let output = Output::new(self.files_with_matches, self.count, &mut refusals);
+        let globs = glob::overrides(&self.globs, &mut refusals);
         Query {
             pattern: &self.pattern,
             mode: self.mode,
@@ -163,7 +207,8 @@ impl WorkspaceInput {
             context: self.context,
             max_results: self.max_results,
             line_number: self.line_number,
-            files_with_matches: self.files_with_matches,
+            output,
+            globs,
         }
         .validated(refusals)
     }

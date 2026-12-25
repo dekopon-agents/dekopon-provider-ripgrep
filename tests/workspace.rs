@@ -3,7 +3,9 @@ use dekopon_provider_sdk::provider::workspace::{
     DirEntry, EntryKind, EntryStat, Failure, Listing, StorageError,
 };
 use dekopon_provider_sdk::provider::{self, Code, Failure as _};
+use dekopon_provider_sdk_testkit::Native;
 use dekopon_ripgrep_provider::{Pool, RipgrepProvider, WorkspaceInput, search};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 const PAGE: usize = 2;
@@ -20,8 +22,11 @@ impl Tree {
         )
     }
     fn reference() -> Self {
+        Self::of(&recorded(REFERENCE))
+    }
+    fn of(table: &serde_json::Value) -> Self {
         Self(
-            reference()["files"]
+            table["files"]
                 .as_object()
                 .unwrap()
                 .iter()
@@ -40,6 +45,16 @@ impl Tree {
             return Err(failed(raw, Failure::InvalidPath));
         }
         Ok(trimmed.to_owned())
+    }
+    fn missing(&self, key: &str) -> Failure {
+        let through_a_file = key
+            .match_indices('/')
+            .any(|(slash, _)| self.0.contains_key(&key[..slash]));
+        if through_a_file {
+            Failure::NotADirectory
+        } else {
+            Failure::NotFound
+        }
     }
     fn is_dir(&self, key: &str) -> bool {
         key.is_empty()
@@ -64,7 +79,7 @@ impl Pool for Tree {
         match self.0.get(&key) {
             Some(bytes) => Ok(bytes.clone()),
             None if self.is_dir(&key) => Err(failed(path, Failure::IsADirectory)),
-            None => Err(failed(path, Failure::NotFound)),
+            None => Err(failed(path, self.missing(&key))),
         }
     }
     fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
@@ -78,7 +93,7 @@ impl Pool for Tree {
             return Err(failed(dir, Failure::NotADirectory));
         }
         if !self.is_dir(&key) {
-            return Err(failed(dir, Failure::NotFound));
+            return Err(failed(dir, self.missing(&key)));
         }
         let prefix = if key.is_empty() {
             String::new()
@@ -117,11 +132,30 @@ impl Pool for Tree {
     }
 }
 
-fn rg(tree: &Tree, words: &[&str]) -> (String, String, u8) {
-    let argv = words
-        .iter()
-        .map(|word| (*word).to_owned())
-        .collect::<Vec<_>>();
+/// A tree that notes each directory listed and each file opened.
+struct Counting(Tree, RefCell<Vec<String>>);
+
+impl Pool for Counting {
+    type File = Vec<u8>;
+    fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
+        self.1.borrow_mut().push(format!("open {path}"));
+        self.0.open(path)
+    }
+    fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
+        self.0.read_at(file, offset, max)
+    }
+    fn list(&self, dir: &str, cursor: Option<&str>) -> Result<Listing, StorageError> {
+        self.1.borrow_mut().push(format!("list {dir}"));
+        self.0.list(dir, cursor)
+    }
+}
+
+fn argv(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+fn rg<P: Pool>(tree: &P, words: &[&str]) -> (String, String, u8) {
+    let argv = argv(words);
     let CommandRunOutcome::Proposed {
         capability, input, ..
     } = provider::command::<RipgrepProvider>(&argv, false)
@@ -138,22 +172,52 @@ fn rg(tree: &Tree, words: &[&str]) -> (String, String, u8) {
     (String::from_utf8(out).unwrap(), stderr, status)
 }
 
-fn reference() -> serde_json::Value {
-    serde_json::from_str(include_str!("fixtures/reference-tree.json")).unwrap()
+/// `rg` over piped text.
+fn piped(text: &str, words: &[&str]) -> (String, String, u8) {
+    let CommandRunOutcome::Proposed {
+        capability, input, ..
+    } = provider::command::<RipgrepProvider>(&argv(words), true)
+    else {
+        panic!("{words:?}: expected a proposal")
+    };
+    assert_eq!(capability.as_str(), "ripgrep.search", "{words:?}");
+    let output = Native::<RipgrepProvider>::new()
+        .stdin(text.as_bytes().to_vec())
+        .call("ripgrep.search", &input.to_string());
+    (
+        String::from_utf8(output.stdout).unwrap(),
+        output.stderr,
+        output.status,
+    )
+}
+
+const REFERENCE: &str = include_str!("fixtures/reference-tree.json");
+const GLOBS_AND_COUNTS: &str = include_str!("fixtures/globs-and-counts.json");
+
+fn recorded(table: &str) -> serde_json::Value {
+    serde_json::from_str(table).unwrap()
 }
 
 #[test]
 fn every_native_reference_row_matches_byte_for_byte() {
-    let tree = Tree::reference();
-    let reference = reference();
-    for row in reference["rows"].as_array().unwrap() {
+    for table in [REFERENCE, GLOBS_AND_COUNTS] {
+        every_row_matches(&recorded(table));
+    }
+}
+
+fn every_row_matches(table: &serde_json::Value) {
+    let tree = Tree::of(table);
+    for row in table["rows"].as_array().unwrap() {
         let words = row["argv"]
             .as_array()
             .unwrap()
             .iter()
             .map(|word| word.as_str().unwrap())
             .collect::<Vec<_>>();
-        let (out, stderr, code) = rg(&tree, &words);
+        let (out, stderr, code) = match row.get("stdin") {
+            Some(text) => piped(text.as_str().unwrap(), &words),
+            None => rg(&tree, &words),
+        };
         assert_eq!(
             (out.as_str(), u64::from(code)),
             (
@@ -214,6 +278,15 @@ fn a_late_nul_in_a_walked_file_prints_rg_warning_line_and_an_early_one_skips_it(
         rg(&tree, &["needle", "w/early.txt"]).0,
         "binary file matches (found \"\\0\" byte around offset 1)\n"
     );
+    // ripgrep gives a walked file no count when it stops at a NUL byte, and a named file its whole one.
+    for (words, expected, code) in [
+        (&["-c", "needle", "w"][..], "w/ok.txt:1\n", 0),
+        (&["-c", "needle", "w", "-g", "late.txt"], "", 1),
+        (&["-c", "needle", "w/late.txt"], "2\n", 0),
+    ] {
+        let (out, _, status) = rg(&tree, words);
+        assert_eq!((out.as_str(), status), (expected, code), "{words:?}");
+    }
 }
 
 #[test]
@@ -389,4 +462,135 @@ fn options_that_cannot_combine_are_a_usage_refusal_naming_both() {
             )
         );
     }
+}
+
+#[test]
+fn a_directory_or_file_a_glob_leaves_out_costs_no_workspace_call() {
+    for (globs, left_out) in [
+        (&["-g", "!node_modules"][..], "node_modules"),
+        (&["-g", "!node_modules/"], "node_modules"),
+        (&["-g", "*.rs", "-g", "!crates"], "crates"),
+        (&["-g", "*.rs"], "src/notes.md"),
+    ] {
+        let tree = Counting(Tree::of(&recorded(GLOBS_AND_COUNTS)), RefCell::default());
+        let (_, stderr, status) = rg(&tree, &[&["needle", "."], globs].concat());
+        assert_eq!((stderr.as_str(), status), ("", 0));
+        let calls = tree.1.into_inner();
+        assert!(calls.contains(&"open src/a.rs".to_owned()), "{calls:?}");
+        assert!(
+            !calls.iter().any(|call| call.contains(left_out)),
+            "{globs:?}: {calls:?}"
+        );
+    }
+}
+
+#[test]
+fn a_path_that_names_something_is_not_expanded() {
+    let tree = Tree::new(&[
+        ("[ab]", b"needle own\n"),
+        ("a", b"needle a\n"),
+        ("b*/x", b"needle own dir\n"),
+        ("bc/x", b"needle bc\n"),
+    ]);
+    for (path, expected) in [
+        ("[ab]", "needle own\n"),
+        ("b*", "b*/x:needle own dir\n"),
+        ("b?/x", "b*/x:needle own dir\nbc/x:needle bc\n"),
+    ] {
+        assert_eq!(
+            rg(&tree, &["needle", path]),
+            (expected.to_owned(), String::new(), 0),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_failure_while_a_pattern_is_expanded_is_told() {
+    struct Refusing(Tree);
+    impl Pool for Refusing {
+        type File = Vec<u8>;
+        fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
+            match path {
+                "crates/c/README.md" => Err(failed(path, Failure::PermissionDenied)),
+                _ => self.0.open(path),
+            }
+        }
+        fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
+            self.0.read_at(file, offset, max)
+        }
+        fn list(&self, dir: &str, cursor: Option<&str>) -> Result<Listing, StorageError> {
+            match dir {
+                "src" => Err(failed(dir, Failure::Io)),
+                _ => self.0.list(dir, cursor),
+            }
+        }
+    }
+    let tree = Refusing(Tree::of(&recorded(GLOBS_AND_COUNTS)));
+    assert_eq!(
+        rg(&tree, &["needle", "crates/*/README.md", "src/*.rs"]),
+        (
+            "crates/a/README.md:needle crate\n".to_owned(),
+            "rg: crates/c/README.md: permission-denied\nrg: src/: io\nrg: src/*.rs: not-found\n"
+                .to_owned(),
+            2
+        )
+    );
+}
+
+#[test]
+fn globs_past_a_limit_and_every_bad_glob_are_named_with_status_two() {
+    let long = "x".repeat(1_025);
+    let many = [["-g", "*.rs"]; 65].concat();
+    for (globs, expected) in [
+        (
+            &["-g", &long][..],
+            "rg: a -g GLOB is 1025 bytes; the most allowed is 1024\n",
+        ),
+        (&many, "rg: -g is given 65 times; the most allowed is 64\n"),
+        (
+            &["-g", "[", "-g", "*.rs", "-g", "{a"],
+            "rg: error parsing glob '[': unclosed character class; missing ']'\nrg: error parsing glob '{a': unclosed alternate group; missing '}' (maybe escape '{' with '[{]'?)\n",
+        ),
+    ] {
+        let words = [&["needle", "src"], globs].concat();
+        assert_eq!(
+            rg(&Tree::reference(), &words),
+            (String::new(), expected.to_owned(), 2)
+        );
+        // Piped text has no path to match, and a bad glob is still refused, as ripgrep does.
+        let words = [&["needle"], globs].concat();
+        let CommandRunOutcome::Failed { error } =
+            provider::command::<RipgrepProvider>(&argv(&words), true)
+        else {
+            panic!("expected a refusal")
+        };
+        assert_eq!(
+            (error.code.as_str(), format!("{}\n", error.message).as_str()),
+            ("usage", expected)
+        );
+    }
+    let most = [["-g", "*.rs"]; 64].concat();
+    let longest = "x".repeat(1_024);
+    for globs in [&most[..], &["-g", "*.rs", "-g", &longest]] {
+        let words = [&["-l", "needle", "src"], globs].concat();
+        assert_eq!(
+            rg(&Tree::reference(), &words).0,
+            "src/B.rs\nsrc/a.rs\nsrc/sub/b.rs\n"
+        );
+    }
+}
+
+#[test]
+fn typed_input_that_asks_for_paths_and_a_count_is_refused_naming_both() {
+    let input: WorkspaceInput = serde_json::from_value(serde_json::json!({
+        "paths": ["src"], "pattern": "needle", "files_with_matches": true, "count": true,
+    }))
+    .unwrap();
+    let error = search(&input, &Tree::reference(), Vec::new()).unwrap_err();
+    assert_eq!(error.code(), Code::USAGE);
+    assert_eq!(
+        error.to_string(),
+        "rg: -l (files_with_matches) and -c (count) cannot be used together"
+    );
 }

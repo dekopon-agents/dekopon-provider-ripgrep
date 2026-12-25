@@ -1,3 +1,5 @@
+use crate::error::SearchError;
+use crate::glob;
 use crate::input::{MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, WorkspaceInput};
 use crate::{RipgrepProvider, Search, SearchWorkspace};
 use clap::Parser;
@@ -10,14 +12,14 @@ use serde_json::{Map, Value, json};
     name = "rg",
     version,
     about = "Search piped text, or files and directories in the workspace, with ripgrep's matchers",
-    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`.",
+    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,\nor a pattern for some in one directory, as in `rg -n todo src/*.rs`.\n-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.",
     args_override_self = true
 )]
 pub struct Rg {
     /// A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
     #[arg(value_name = "PATTERN")]
     pattern: String,
-    /// A workspace file or directory to search; - is the piped text
+    /// A workspace file or directory to search, or a pattern with *, ? or [...]; - is the piped text
     #[arg(value_name = "PATH")]
     paths: Vec<String>,
     /// Treat the pattern as a literal string instead of a regex
@@ -53,15 +55,21 @@ pub struct Rg {
     /// Show NUM lines before and after each match, 0-200
     #[arg(short = 'C', long, value_name = "NUM", value_parser = context_lines())]
     context: Option<usize>,
-    /// Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
+    /// Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text without -c]
     #[arg(short = 'm', long, value_name = "NUM", value_parser = max_count())]
     max_count: Option<usize>,
     /// Show line numbers
     #[arg(short = 'n', long)]
     line_number: bool,
     /// Print only the paths with at least one match
-    #[arg(short = 'l', long)]
+    #[arg(short = 'l', long, overrides_with = "count")]
     files_with_matches: bool,
+    /// Print only how many lines match, as PATH:N for each file with a match
+    #[arg(short = 'c', long, overrides_with = "files_with_matches")]
+    count: bool,
+    /// Search only files that match GLOB, or with !GLOB leave them out; repeatable, the last match wins
+    #[arg(short = 'g', long, value_name = "GLOB")]
+    glob: Vec<String>,
     /// Accepted for rg compatibility; results are always in path order
     #[arg(long, value_name = "SORTBY", value_parser = ["path"])]
     sort: Option<String>,
@@ -102,6 +110,7 @@ impl Rg {
             ("invert", self.invert_match),
             ("line_number", self.line_number),
             ("files_with_matches", self.files_with_matches),
+            ("count", self.count),
         ] {
             if set {
                 input.insert(member.to_owned(), json!(true));
@@ -118,6 +127,9 @@ impl Rg {
         }
         if let Some(count) = self.max_count {
             input.insert("max_results".to_owned(), json!(count));
+        }
+        if !self.glob.is_empty() {
+            input.insert("globs".to_owned(), json!(self.glob));
         }
         Value::Object(input)
     }
@@ -141,6 +153,12 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
             "rg: nothing was piped in; with no PATH, rg searches the text piped into it",
         ));
     }
+    // Piped text has no path to match, so the globs change nothing; ripgrep still refuses a bad one.
+    let mut refusals = Vec::new();
+    glob::overrides(&std::mem::take(&mut rg.glob), &mut refusals);
+    if !refusals.is_empty() {
+        return Err(Usage::new(SearchError::refused(&refusals).to_string()));
+    }
     let input: SearchInput =
         serde_json::from_value(rg.input()).expect("clap-checked input is typed");
     Ok(Proposal::to::<Search>(input))
@@ -154,7 +172,9 @@ mod tests {
 
     const AFTER_HELP: &str = "\
 With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.
-Each other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`.
+Each other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,
+or a pattern for some in one directory, as in `rg -n todo src/*.rs`.
+-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.
 ";
     const HELP: &str = "\
 Search piped text, or files and directories in the workspace, with ripgrep's matchers
@@ -163,7 +183,7 @@ Usage: rg [OPTIONS] <PATTERN> [PATH]...
 
 Arguments:
   <PATTERN>  A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
-  [PATH]...  A workspace file or directory to search; - is the piped text
+  [PATH]...  A workspace file or directory to search, or a pattern with *, ? or [...]; - is the piped text
 
 Options:
   -F, --fixed-strings         Treat the pattern as a literal string instead of a regex
@@ -177,9 +197,11 @@ Options:
   -A, --after-context <NUM>   Show NUM lines after each match, 0-200
   -B, --before-context <NUM>  Show NUM lines before each match, 0-200
   -C, --context <NUM>         Show NUM lines before and after each match, 0-200
-  -m, --max-count <NUM>       Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text]
+  -m, --max-count <NUM>       Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text without -c]
   -n, --line-number           Show line numbers
   -l, --files-with-matches    Print only the paths with at least one match
+  -c, --count                 Print only how many lines match, as PATH:N for each file with a match
+  -g, --glob <GLOB>           Search only files that match GLOB, or with !GLOB leave them out; repeatable, the last match wins
       --sort <SORTBY>         Accepted for rg compatibility; results are always in path order [possible values: path]
   -h, --help                  Print help
   -V, --version               Print version
@@ -211,8 +233,8 @@ Options:
     fn search(members: Value) -> Value {
         let mut expected = json!({"pattern":"alpha","mode":"regex","case":"sensitive",
             "word":false,"line":false,"multiline":false,"invert":false,
-            "context":{"before":0,"after":0},"max_results":100,
-            "line_number":false,"files_with_matches":false});
+            "context":{"before":0,"after":0},
+            "line_number":false,"files_with_matches":false,"count":false});
         expected
             .as_object_mut()
             .unwrap()
@@ -277,14 +299,14 @@ Options:
     #[test]
     fn unsupported_flags_and_out_of_range_counts_are_usage_two() {
         for (words, named) in [
-            (&["-g", "*.rs", "alpha"][..], "-g"),
-            (&["--glob", "*.rs", "alpha"], "--glob"),
-            (&["-t", "rust", "alpha", "src"], "-t"),
+            (&["-t", "rust", "alpha", "src"][..], "-t"),
+            (&["alpha", "src", "-g"], "--glob <GLOB>"),
+            (&["--iglob", "*.rs", "alpha"], "--iglob"),
+            (&["--count-matches", "alpha"], "--count-matches"),
             (&["-.", "alpha", "src"], "-."),
             (&["--hidden", "alpha", "src"], "--hidden"),
             (&["-u", "alpha", "src"], "-u"),
             (&["--no-ignore", "alpha", "src"], "--no-ignore"),
-            (&["-c", "alpha", "src"], "-c"),
             (&["-H", "alpha", "src"], "-H"),
             (&["-I", "alpha", "src"], "-I"),
             (&["-N", "alpha", "src"], "-N"),
@@ -395,6 +417,15 @@ Options:
                 &["--files-with-matches", "alpha"],
                 json!({"files_with_matches":true}),
             ),
+            (&["-c", "alpha"], json!({"count":true})),
+            (&["--count", "alpha"], json!({"count":true})),
+            (&["-l", "-c", "alpha"], json!({"count":true})),
+            (&["-c", "-l", "alpha"], json!({"files_with_matches":true})),
+            (
+                &["-c", "-m", "7", "alpha"],
+                json!({"count":true,"max_results":7}),
+            ),
+            (&["-g", "*.rs", "alpha"], json!({})),
             (&["--sort", "path", "alpha"], json!({})),
         ] {
             assert_eq!(proposal(words), search(members), "{words:?}");
@@ -423,13 +454,27 @@ Options:
                     &["--", "-foo", "src"],
                     json!({"paths":["src"],"pattern":"-foo"}),
                 ),
+                (
+                    &[
+                        "-c",
+                        "-g",
+                        "*.rs",
+                        "e",
+                        "src/*.rs",
+                        "--glob=!b",
+                        "--glob",
+                        "c/",
+                    ],
+                    json!({"paths":["src/*.rs"],"pattern":"e","count":true,
+                        "globs":["*.rs","!b","c/"]}),
+                ),
             ] {
                 let (capability, input) = proposed(words, piped);
                 assert_eq!(capability, "ripgrep.search-workspace", "{words:?}");
                 let mut full = json!({"mode":"regex","case":"sensitive","word":false,
                     "line":false,"multiline":false,"invert":false,
                     "context":{"before":0,"after":0},
-                    "line_number":false,"files_with_matches":false});
+                    "line_number":false,"files_with_matches":false,"count":false});
                 full.as_object_mut()
                     .unwrap()
                     .extend(expected.as_object().unwrap().clone());

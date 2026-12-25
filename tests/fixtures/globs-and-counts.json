@@ -1,0 +1,912 @@
+{
+  "recorded": "ripgrep 16.0.0 with --no-ignore --sort path; a PATH with a pattern in it was expanded by Bash 5.3, sorting by byte. The provider's own words stand for the operating system's errors on stderr.",
+  "files": {
+    ".hidden/h.rs": "needle hidden\n",
+    "README.md": "needle readme\n",
+    "app/[id]/page.tsx": "needle page\n",
+    "app/i/page.tsx": "needle wrong page\n",
+    "crates/a-b/src/lib.rs": "needle a-b\n",
+    "crates/a/README.md": "needle crate\n",
+    "crates/a/src/lib.rs": "needle a\nneedle a again\n",
+    "crates/a/tests/t.rs": "needle test\n",
+    "crates/c/src/main.rs": "needle main\n",
+    "node_modules/dep/index.rs": "needle dep\n",
+    "src/.dot.rs": "needle dot\n",
+    "src/B.rs": "x\nneedle B\n",
+    "src/a.rs": "alpha\nneedle one\nneedle two needle\nbeta",
+    "src/bin.dat": "needle\u0000bin\nneedle\n",
+    "src/empty.rs": "",
+    "src/none.rs": "nothing\n",
+    "src/notes.md": "needle notes\n",
+    "src/sub/b.rs": "needle sub\n"
+  },
+  "rows": [
+    {
+      "argv": [
+        "-n",
+        "needle",
+        "src",
+        "-g",
+        "*.rs"
+      ],
+      "stdout": "src/.dot.rs:1:needle dot\nsrc/B.rs:2:needle B\nsrc/a.rs:2:needle one\nsrc/a.rs:3:needle two needle\nsrc/sub/b.rs:1:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        ".",
+        "-g",
+        "*.rs"
+      ],
+      "stdout": "./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a/tests/t.rs:needle test\n./crates/a-b/src/lib.rs:needle a-b\n./crates/c/src/main.rs:needle main\n./node_modules/dep/index.rs:needle dep\n./src/.dot.rs:needle dot\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n./src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "--glob",
+        "*.md",
+        "--glob=*.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/notes.md:needle notes\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.rs",
+        "-g",
+        "!sub",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!sub",
+        "-g",
+        "*.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.rs",
+        "-g",
+        "!*.rs",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!*.rs",
+        "-g",
+        "*.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!node_modules",
+        "."
+      ],
+      "stdout": "./README.md:needle readme\n./app/[id]/page.tsx:needle page\n./app/i/page.tsx:needle wrong page\n./crates/a/README.md:needle crate\n./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a/tests/t.rs:needle test\n./crates/a-b/src/lib.rs:needle a-b\n./crates/c/src/main.rs:needle main\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n./src/notes.md:needle notes\n./src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!node_modules/",
+        "."
+      ],
+      "stdout": "./README.md:needle readme\n./app/[id]/page.tsx:needle page\n./app/i/page.tsx:needle wrong page\n./crates/a/README.md:needle crate\n./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a/tests/t.rs:needle test\n./crates/a-b/src/lib.rs:needle a-b\n./crates/c/src/main.rs:needle main\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n./src/notes.md:needle notes\n./src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!node_modules/**",
+        "."
+      ],
+      "stdout": "./README.md:needle readme\n./app/[id]/page.tsx:needle page\n./app/i/page.tsx:needle wrong page\n./crates/a/README.md:needle crate\n./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a/tests/t.rs:needle test\n./crates/a-b/src/lib.rs:needle a-b\n./crates/c/src/main.rs:needle main\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n./src/notes.md:needle notes\n./src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "src/*.rs",
+        "."
+      ],
+      "stdout": "./src/.dot.rs:needle dot\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "src/*.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "/src/*.rs",
+        "./src"
+      ],
+      "stdout": "./src/.dot.rs:needle dot\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "crates/**/lib.rs",
+        "."
+      ],
+      "stdout": "./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a-b/src/lib.rs:needle a-b\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.{md,tsx}",
+        "."
+      ],
+      "stdout": "./README.md:needle readme\n./app/[id]/page.tsx:needle page\n./app/i/page.tsx:needle wrong page\n./crates/a/README.md:needle crate\n./src/notes.md:needle notes\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.py",
+        "."
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        ".dot.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:needle dot\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        ".hidden",
+        "."
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        ".hidden/**",
+        "."
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*",
+        "."
+      ],
+      "stdout": "./.hidden/h.rs:needle hidden\n./README.md:needle readme\n./app/[id]/page.tsx:needle page\n./app/i/page.tsx:needle wrong page\n./crates/a/README.md:needle crate\n./crates/a/src/lib.rs:needle a\n./crates/a/src/lib.rs:needle a again\n./crates/a/tests/t.rs:needle test\n./crates/a-b/src/lib.rs:needle a-b\n./crates/c/src/main.rs:needle main\n./node_modules/dep/index.rs:needle dep\n./src/.dot.rs:needle dot\n./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n./src/notes.md:needle notes\n./src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!src",
+        "src"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/notes.md:needle notes\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.md",
+        "src/a.rs"
+      ],
+      "stdout": "needle one\nneedle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "!*.rs",
+        "src/a.rs",
+        "src"
+      ],
+      "stdout": "src/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/notes.md:needle notes\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-l",
+        "needle",
+        "-g",
+        "*.rs",
+        "."
+      ],
+      "stdout": "./crates/a/src/lib.rs\n./crates/a/tests/t.rs\n./crates/a-b/src/lib.rs\n./crates/c/src/main.rs\n./node_modules/dep/index.rs\n./src/.dot.rs\n./src/B.rs\n./src/a.rs\n./src/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-n",
+        "-C1",
+        "needle",
+        "-g",
+        "*.rs",
+        "src"
+      ],
+      "stdout": "src/.dot.rs:1:needle dot\n--\nsrc/B.rs-1-x\nsrc/B.rs:2:needle B\n--\nsrc/a.rs-1-alpha\nsrc/a.rs:2:needle one\nsrc/a.rs:3:needle two needle\nsrc/a.rs-4-beta\n--\nsrc/sub/b.rs:1:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/notes.md:needle notes\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "[",
+        "src"
+      ],
+      "stdout": "",
+      "status": 2,
+      "stderr": "rg: error parsing glob '[': unclosed character class; missing ']'\n"
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "a[z-a]",
+        "src"
+      ],
+      "stdout": "",
+      "status": 2,
+      "stderr": "rg: error parsing glob 'a[z-a]': invalid range; 'z' > 'a'\n"
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.rs",
+        "nonexist"
+      ],
+      "stdout": "",
+      "status": 2,
+      "stderr": "rg: nonexist: not-found\n"
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:1\nsrc/a.rs:2\nsrc/notes.md:1\nsrc/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--count",
+        "needle",
+        "."
+      ],
+      "stdout": "./README.md:1\n./app/[id]/page.tsx:1\n./app/i/page.tsx:1\n./crates/a/README.md:1\n./crates/a/src/lib.rs:2\n./crates/a/tests/t.rs:1\n./crates/a-b/src/lib.rs:1\n./crates/c/src/main.rs:1\n./node_modules/dep/index.rs:1\n./src/B.rs:1\n./src/a.rs:2\n./src/notes.md:1\n./src/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/a.rs",
+        "src/B.rs"
+      ],
+      "stdout": "src/a.rs:2\nsrc/B.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/none.rs"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/none.rs",
+        "src/a.rs"
+      ],
+      "stdout": "src/a.rs:2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "zzz",
+        "src"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-c",
+        "-v",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:1\nsrc/a.rs:2\nsrc/none.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-v",
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-m1",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:1\nsrc/a.rs:1\nsrc/notes.md:1\nsrc/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-m1",
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-v",
+        "-m1",
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "",
+        "src"
+      ],
+      "stdout": "src/B.rs:2\nsrc/a.rs:4\nsrc/none.rs:1\nsrc/notes.md:1\nsrc/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/bin.dat"
+      ],
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/bin.dat",
+        "src/a.rs"
+      ],
+      "stdout": "src/bin.dat:2\nsrc/a.rs:2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-n",
+        "-C1",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:1\nsrc/a.rs:2\nsrc/notes.md:1\nsrc/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-l",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\nsrc/notes.md\nsrc/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-l",
+        "-c",
+        "needle",
+        "src"
+      ],
+      "stdout": "src/B.rs:1\nsrc/a.rs:2\nsrc/notes.md:1\nsrc/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-U",
+        "needle",
+        "src/a.rs"
+      ],
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-U",
+        "needle|\\n",
+        "src/a.rs"
+      ],
+      "stdout": "6\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-U",
+        "-m1",
+        "needle|\\n",
+        "src/a.rs"
+      ],
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-U",
+        "one\\nneedle",
+        "src"
+      ],
+      "stdout": "src/a.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "-g",
+        "*.rs",
+        "-g",
+        "!node_modules",
+        "."
+      ],
+      "stdout": "./crates/a/src/lib.rs:2\n./crates/a/tests/t.rs:1\n./crates/a-b/src/lib.rs:1\n./crates/c/src/main.rs:1\n./src/.dot.rs:1\n./src/B.rs:1\n./src/a.rs:2\n./src/sub/b.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "src/a.rs",
+        "nonexist"
+      ],
+      "stdout": "src/a.rs:2\n",
+      "status": 2,
+      "stderr": "rg: nonexist: not-found\n"
+    },
+    {
+      "argv": [
+        "-n",
+        "needle",
+        "src/*.rs"
+      ],
+      "stdout": "src/B.rs:2:needle B\nsrc/a.rs:2:needle one\nsrc/a.rs:3:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "./src/*.rs"
+      ],
+      "stdout": "./src/B.rs:needle B\n./src/a.rs:needle one\n./src/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "crates/*/src/lib.rs"
+      ],
+      "stdout": "crates/a-b/src/lib.rs:needle a-b\ncrates/a/src/lib.rs:needle a\ncrates/a/src/lib.rs:needle a again\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "crates/*/src/*.rs"
+      ],
+      "stdout": "crates/a-b/src/lib.rs:1\ncrates/a/src/lib.rs:2\ncrates/c/src/main.rs:1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "crates/*/tests"
+      ],
+      "stdout": "crates/a/tests/t.rs:needle test\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "crates/*/"
+      ],
+      "stdout": "crates/a-b/src/lib.rs:needle a-b\ncrates/a/README.md:needle crate\ncrates/a/src/lib.rs:needle a\ncrates/a/src/lib.rs:needle a again\ncrates/a/tests/t.rs:needle test\ncrates/c/src/main.rs:needle main\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "crates/a*/src"
+      ],
+      "stdout": "crates/a-b/src/lib.rs:needle a-b\ncrates/a/src/lib.rs:needle a\ncrates/a/src/lib.rs:needle a again\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/a*.rs"
+      ],
+      "stdout": "needle one\nneedle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/[ab]*"
+      ],
+      "stdout": "src/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/bin.dat: binary file matches (found \"\\0\" byte around offset 6)\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/[!a-z]*.rs"
+      ],
+      "stdout": "needle B\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/?.rs"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/s*"
+      ],
+      "stdout": "src/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/**"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/bin.dat: binary file matches (found \"\\0\" byte around offset 6)\nsrc/notes.md:needle notes\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/.*.rs"
+      ],
+      "stdout": "needle dot\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "*"
+      ],
+      "stdout": "README.md:needle readme\napp/[id]/page.tsx:needle page\napp/i/page.tsx:needle wrong page\ncrates/a/README.md:needle crate\ncrates/a/src/lib.rs:needle a\ncrates/a/src/lib.rs:needle a again\ncrates/a/tests/t.rs:needle test\ncrates/a-b/src/lib.rs:needle a-b\ncrates/c/src/main.rs:needle main\nnode_modules/dep/index.rs:needle dep\nsrc/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\nsrc/notes.md:needle notes\nsrc/sub/b.rs:needle sub\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "*.md"
+      ],
+      "stdout": "needle readme\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/*.md",
+        "src/a.rs"
+      ],
+      "stdout": "src/notes.md:needle notes\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.md",
+        "src/*.rs"
+      ],
+      "stdout": "src/B.rs:needle B\nsrc/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "app/[id]"
+      ],
+      "stdout": "app/[id]/page.tsx:needle page\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "app/[id]/page.tsx"
+      ],
+      "stdout": "needle page\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "app/[id]/*.tsx"
+      ],
+      "stdout": "needle wrong page\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "src/*.py"
+      ],
+      "stdout": "",
+      "status": 2,
+      "stderr": "rg: src/*.py: not-found\n"
+    },
+    {
+      "argv": [
+        "needle",
+        "src/a.rs",
+        "src/*.py"
+      ],
+      "stdout": "src/a.rs:needle one\nsrc/a.rs:needle two needle\n",
+      "status": 2,
+      "stderr": "rg: src/*.py: not-found\n"
+    },
+    {
+      "argv": [
+        "needle",
+        "src/a.rs/*"
+      ],
+      "stdout": "",
+      "status": 2,
+      "stderr": "rg: src/a.rs/*: not-a-directory\n"
+    },
+    {
+      "argv": [
+        "-c",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-v",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-m1",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-v",
+        "-m1",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "1\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-n",
+        "-C1",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-U",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-l",
+        "needle"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "<stdin>\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "-"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "2\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "zzz"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "-c",
+        "needle"
+      ],
+      "stdin": "needle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\n",
+      "stdout": "150\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "-m120",
+        "needle"
+      ],
+      "stdin": "needle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\nneedle\n",
+      "stdout": "120\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle"
+      ],
+      "stdin": "needle\u0000needle\nneedle",
+      "stdout": "3\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "needle",
+        "-g",
+        "*.py"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "needle\nneedle needle\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "-c",
+        "needle",
+        "-g",
+        "!*"
+      ],
+      "stdin": "needle\nx\nneedle needle\n",
+      "stdout": "2\n",
+      "status": 0
+    }
+  ]
+}

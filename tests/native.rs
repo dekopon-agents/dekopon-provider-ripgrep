@@ -228,3 +228,19 @@ fn a_pattern_that_does_not_build_is_told_every_cause_and_never_echoed() {
         );
     }
 }
+
+#[test]
+fn piped_lines_stop_at_a_hundred_by_default_and_a_count_does_not() {
+    let text = b"needle\n".repeat(1_500);
+    for (input, expected) in [
+        (json!({"pattern":"needle"}), b"needle\n".repeat(100)),
+        (json!({"pattern":"needle","count":true}), b"1500\n".to_vec()),
+        (
+            json!({"pattern":"needle","count":true,"max_results":100}),
+            b"100\n".to_vec(),
+        ),
+    ] {
+        let result = run(input, &text);
+        assert_eq!((result.status, result.stdout), (0, expected));
+    }
+}

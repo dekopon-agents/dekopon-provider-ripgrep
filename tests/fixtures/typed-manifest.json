@@ -48,6 +48,11 @@
             ],
             "type": "object"
           },
+          "count": {
+            "default": false,
+            "description": "Print how many lines match instead of the lines, as rg -c does; nothing when none does. Not with `files_with_matches`.",
+            "type": "boolean"
+          },
           "files_with_matches": {
             "default": false,
             "description": "Print `<stdin>` once if anything matches, instead of the lines, as rg -l does.",
@@ -67,12 +72,14 @@
             "type": "boolean"
           },
           "max_results": {
-            "default": 100,
-            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count.",
+            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. When absent, 100, or no limit with `count`.",
             "format": "uint",
             "maximum": 1000,
             "minimum": 1,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "mode": {
             "default": "regex",
@@ -148,10 +155,24 @@
             ],
             "type": "object"
           },
+          "count": {
+            "default": false,
+            "description": "Print how many lines match in each file that has any, instead of the lines, as rg -c does. Not with `files_with_matches`.",
+            "type": "boolean"
+          },
           "files_with_matches": {
             "default": false,
             "description": "Print each matching file's path once instead of its lines, as rg -l does.",
             "type": "boolean"
+          },
+          "globs": {
+            "description": "Which files a directory walk searches, as rg -g does: a glob includes, one after `!` leaves out, and the last that matches wins. Matched from the workspace root; one without `/` matches a name at any depth. At most 64, each up to 1024 bytes.",
+            "items": {
+              "maxLength": 1024,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
           },
           "invert": {
             "default": false,
@@ -189,7 +210,7 @@
             "type": "boolean"
           },
           "paths": {
-            "description": "Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot.",
+            "description": "Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot. A path with `*`, `?` or `[…]` that names nothing is expanded as Bash does it, one level for each `/`.",
             "items": {
               "minLength": 1,
               "type": "string"
