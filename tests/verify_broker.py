@@ -15,6 +15,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REFERENCE = json.loads((ROOT / "tests" / "fixtures" / "reference-tree.json").read_text())
+GLOBS_AND_COUNTS = json.loads((ROOT / "tests" / "fixtures" / "globs-and-counts.json").read_text())
 BROKER = os.environ.get("DEKOPON_BROKERD", "dekopon-brokerd")
 COMPONENT = pathlib.Path(os.environ.get("DEKOPON_PROVIDER_COMPONENT", ROOT / "ripgrep-provider.wasm"))
 VERSION = "dekopon-brokerd 0.128.0"
@@ -237,8 +238,43 @@ def fill(tree, files):
         target.write_bytes(data)
 
 
-def reference_files():
-    return {path: text.encode() for path, text in REFERENCE["files"].items()}
+def recorded_rows(broker, home, table):
+    """Every row ripgrep printed over the table's tree, through the broker."""
+    stdout, response = broker.run(["needle", "."])
+    assert status_of(invoked(response)["result"]) == 1, response
+    fill(pool_tree(home), {path: text.encode() for path, text in table["files"].items()})
+    for row in table["rows"]:
+        piped = row.get("stdin")
+        stdout, response = broker.run(row["argv"], stdin=piped and piped.encode())
+        outcome = invoked(response)
+        assert outcome["capability"] == f"ripgrep.search{'' if piped else '-workspace'}", response
+        result = outcome["result"]
+        assert (stdout.decode(), status_of(result)) == (row["stdout"], row["status"]), (row, stdout, response)
+        if "stderr" in row:
+            assert result["detail"]["message"] == row["stderr"], response
+        print(f"rg {' '.join(row['argv'])}{' < pipe' if piped else ''}: status {row['status']}, {len(stdout)} bytes")
+
+
+def globs_and_counts():
+    temporary, home = fixture()
+    try:
+        broker = Broker(home)
+        try:
+            recorded_rows(broker, home, GLOBS_AND_COUNTS)
+            _, response = broker.run(["-g", "[", "needle"], stdin=b"needle\n")
+            said = json.dumps(response)
+            assert "error parsing glob '['" in said and '"invoked"' not in said, response
+            print("a bad glob with piped text is refused")
+            # The most and longest globs the provider takes fit in the guest's memory and fuel.
+            for unit in ("*a", "?", "[!a]", "**/a?/", "{a,{b,c*}}"):
+                globs = ["-g", "!" + unit * (1023 // len(unit))] * 64
+                stdout, response = broker.run([*globs, "-c", "needle", "src/a.rs", "src"])
+                assert stdout.startswith(b"src/a.rs:2\nsrc/B.rs:1\n"), (unit, stdout, response)
+                print(f"64 globs of {unit}: status {status_of(invoked(response)['result'])}")
+        finally:
+            broker.stop()
+    finally:
+        temporary.cleanup()
 
 
 SEARCH_LIMIT = 15 * MIB
@@ -300,18 +336,7 @@ def main():
     try:
         broker = Broker(home)
         try:
-            stdout, response = broker.run(["needle", "."])
-            assert status_of(invoked(response)["result"]) == 1, response
-            fill(pool_tree(home), reference_files())
-            for row in REFERENCE["rows"]:
-                stdout, response = broker.run(row["argv"])
-                outcome = invoked(response)
-                assert outcome["capability"] == "ripgrep.search-workspace", response
-                result = outcome["result"]
-                assert (stdout.decode(), status_of(result)) == (row["stdout"], row["status"]), (row, stdout, response)
-                if "stderr" in row:
-                    assert result["detail"]["message"] == row["stderr"], response
-                print(f"rg {' '.join(row['argv'])}: status {row['status']}, {len(stdout)} bytes")
+            recorded_rows(broker, home, REFERENCE)
             stdout, response = broker.run(["needle", "src/a.rs"], stdin=b"needle from stdin\n")
             assert invoked(response)["capability"] == "ripgrep.search-workspace", response
             assert stdout == b"needle one\n", (stdout, response)
@@ -340,6 +365,7 @@ def main():
         long_lines(home)
     finally:
         temporary.cleanup()
+    globs_and_counts()
 
 
 if __name__ == "__main__":
