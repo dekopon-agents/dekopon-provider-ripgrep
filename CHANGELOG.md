@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0] - 2026-12-25
+
+### Added
+
+- `rg -g GLOB` picks or leaves out files, `rg -c` counts matching lines, and a path with `*`, `?` or `[...]` is expanded as in Bash.
+
+### Changed
+
+- `rg` searches lines of up to 15 MiB, not 1 MiB.
+
+### Fixed
+
+- `rg ''` matches every line, and each refusal names what it refused.
+
 ## [0.9.0] - 2026-12-23
 
 ### Changed
