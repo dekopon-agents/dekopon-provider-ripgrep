@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
     name = "rg",
     version,
     about = "Search piped text, or files and directories in the workspace, with ripgrep's matchers",
-    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,\nor a pattern for some in one directory, as in `rg -n todo src/*.rs`.\n-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.",
+    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,\nor a pattern for some in one directory, as in `rg -n todo src/*.rs`.\n-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.",
     args_override_self = true
 )]
 pub struct Rg {
@@ -150,7 +150,7 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
     }
     if !stdin_piped {
         return Err(Usage::new(
-            "rg: nothing was piped in; with no PATH, rg searches the text piped into it",
+            "rg: nothing was piped in; with no PATH, rg searches the text piped into it; to search the workspace, add a dot, as in `rg PATTERN .`",
         ));
     }
     // Piped text has no path to match, so the globs change nothing; ripgrep still refuses a bad one.
@@ -171,7 +171,7 @@ mod tests {
     use serde_json::{Value, json};
 
     const AFTER_HELP: &str = "\
-With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`.
+With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.
 Each other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,
 or a pattern for some in one directory, as in `rg -n todo src/*.rs`.
 -g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.
@@ -484,12 +484,21 @@ Options:
     }
     #[test]
     fn nothing_piped_is_a_decline_and_dash_does_not_mix_with_paths() {
-        for words in [&["alpha"][..], &["alpha", "-"]] {
+        for words in [
+            &["alpha"][..],
+            &["alpha", "-"],
+            &["-i", "needle", "-g", "*.rs"],
+        ] {
             let CommandRunOutcome::Failed { error } = command(words, false) else {
                 panic!("missing pipe")
             };
             assert_eq!(error.code, "usage");
-            assert!(error.message.contains("nothing was piped in"));
+            assert_eq!(
+                error.message,
+                "rg: nothing was piped in; with no PATH, rg searches the text piped into it; \
+                 to search the workspace, add a dot, as in `rg PATTERN .`",
+                "{words:?}"
+            );
         }
         let CommandRunOutcome::Failed { error } = command(&["alpha", "-", "src"], true) else {
             panic!("mixed")
@@ -506,6 +515,26 @@ Options:
                 .collect::<Vec<_>>(),
             ["ripgrep.search", "ripgrep.search-workspace"]
         );
+    }
+    #[test]
+    fn the_dot_the_refusal_advises_asks_for_the_workspace_search() {
+        let typed = ["-i", "needle", "-g", "*.rs"];
+        let CommandRunOutcome::Failed { error } = command(&typed, false) else {
+            panic!("missing pipe")
+        };
+        let advised = error.message.split('`').nth(1).unwrap();
+        let example = advised.split(' ').skip(1).collect::<Vec<_>>();
+        let (capability, input) = proposed(&example, false);
+        assert_eq!(capability, "ripgrep.search-workspace", "{advised}");
+        assert_eq!(input["paths"], json!(["."]), "{advised}");
+
+        let (capability, input) = proposed(&[&typed[..], &["."]].concat(), false);
+        assert_eq!(capability, "ripgrep.search-workspace");
+        assert_eq!(
+            (&input["paths"], &input["pattern"], &input["globs"]),
+            (&json!(["."]), &json!("needle"), &json!(["*.rs"]))
+        );
+        assert_eq!(input["case"], "insensitive");
     }
     #[test]
     fn proposals_are_accepted_by_native_stdin_search() {
