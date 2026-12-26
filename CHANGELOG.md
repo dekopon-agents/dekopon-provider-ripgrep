@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.11.0] - 2026-12-26
+
+- `rg PATTERN` with nothing piped in says how to search the workspace (#34)
+- Release from main, without a pull request (#33)
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
