@@ -1,11 +1,12 @@
 use crate::error::SearchError;
 use crate::glob;
-use crate::input::{MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, WorkspaceInput};
+use crate::input::{
+    CaseMode, Context, MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, SearchMode, WorkspaceInput,
+};
 use crate::{RipgrepProvider, Search, SearchWorkspace};
 use clap::Parser;
 use clap::builder::RangedU64ValueParser;
 use dekopon_provider_sdk::provider::{Proposal, Usage};
-use serde_json::{Map, Value, json};
 
 #[derive(Parser)]
 #[command(
@@ -81,59 +82,6 @@ fn max_count() -> RangedU64ValueParser<usize> {
     RangedU64ValueParser::new().range(1..=MAX_RESULTS as u64)
 }
 
-impl Rg {
-    fn input(self) -> Value {
-        let mut input = Map::new();
-        input.insert("pattern".to_owned(), Value::String(self.pattern));
-        if !self.paths.is_empty() {
-            input.insert("paths".to_owned(), json!(self.paths));
-        }
-        if self.fixed_strings {
-            input.insert("mode".to_owned(), json!("fixed"));
-        }
-        let case = if self.ignore_case {
-            Some("insensitive")
-        } else if self.smart_case {
-            Some("smart")
-        } else if self.case_sensitive {
-            Some("sensitive")
-        } else {
-            None
-        };
-        if let Some(case) = case {
-            input.insert("case".to_owned(), json!(case));
-        }
-        for (member, set) in [
-            ("word", self.word_regexp),
-            ("line", self.line_regexp),
-            ("multiline", self.multiline),
-            ("invert", self.invert_match),
-            ("line_number", self.line_number),
-            ("files_with_matches", self.files_with_matches),
-            ("count", self.count),
-        ] {
-            if set {
-                input.insert(member.to_owned(), json!(true));
-            }
-        }
-        if self.before_context.is_some() || self.after_context.is_some() || self.context.is_some() {
-            input.insert(
-                "context".to_owned(),
-                json!({
-                    "before": self.before_context.or(self.context).unwrap_or(0),
-                    "after": self.after_context.or(self.context).unwrap_or(0),
-                }),
-            );
-        }
-        if let Some(count) = self.max_count {
-            input.insert("max_results".to_owned(), json!(count));
-        }
-        if !self.glob.is_empty() {
-            input.insert("globs".to_owned(), json!(self.glob));
-        }
-        Value::Object(input)
-    }
-}
 pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepProvider>, Usage> {
     if rg.paths == ["-"] {
         rg.paths.clear();
@@ -143,10 +91,39 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
             "rg: - (the piped text) cannot be searched together with workspace paths",
         ));
     }
+    let mode = if rg.fixed_strings {
+        SearchMode::Fixed
+    } else {
+        SearchMode::Regex
+    };
+    let case = if rg.ignore_case {
+        CaseMode::Insensitive
+    } else if rg.smart_case {
+        CaseMode::Smart
+    } else {
+        CaseMode::Sensitive
+    };
+    let context = Context {
+        before: rg.before_context.or(rg.context).unwrap_or(0),
+        after: rg.after_context.or(rg.context).unwrap_or(0),
+    };
     if !rg.paths.is_empty() {
-        let input: WorkspaceInput =
-            serde_json::from_value(rg.input()).expect("clap-checked input is typed");
-        return Ok(Proposal::to::<SearchWorkspace>(input));
+        return Ok(Proposal::to::<SearchWorkspace>(WorkspaceInput {
+            paths: rg.paths,
+            pattern: rg.pattern,
+            mode,
+            case,
+            word: rg.word_regexp,
+            line: rg.line_regexp,
+            multiline: rg.multiline,
+            invert: rg.invert_match,
+            context,
+            max_results: rg.max_count,
+            line_number: rg.line_number,
+            files_with_matches: rg.files_with_matches,
+            count: rg.count,
+            globs: rg.glob,
+        }));
     }
     if !stdin_piped {
         return Err(Usage::new(
@@ -155,13 +132,24 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
     }
     // Piped text has no path to match, so the globs change nothing; ripgrep still refuses a bad one.
     let mut refusals = Vec::new();
-    glob::overrides(&std::mem::take(&mut rg.glob), &mut refusals);
+    glob::overrides(&rg.glob, &mut refusals);
     if !refusals.is_empty() {
         return Err(Usage::new(SearchError::refused(&refusals).to_string()));
     }
-    let input: SearchInput =
-        serde_json::from_value(rg.input()).expect("clap-checked input is typed");
-    Ok(Proposal::to::<Search>(input))
+    Ok(Proposal::to::<Search>(SearchInput {
+        pattern: rg.pattern,
+        mode,
+        case,
+        word: rg.word_regexp,
+        line: rg.line_regexp,
+        multiline: rg.multiline,
+        invert: rg.invert_match,
+        context,
+        max_results: rg.max_count,
+        line_number: rg.line_number,
+        files_with_matches: rg.files_with_matches,
+        count: rg.count,
+    }))
 }
 
 #[cfg(test)]
