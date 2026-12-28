@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.13.0] - 2026-12-28
+
+- Propagate ripgrep integration setup failures to the calling tests (#36)
+
+## [0.12.0] - 2026-12-27
+
+- Build both rg search proposals directly from parsed options (#35)
+
+## [0.11.0] - 2026-12-26
+
+- `rg PATTERN` with nothing piped in says how to search the workspace (#34)
+- Release from main, without a pull request (#33)
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
