@@ -1,19 +1,15 @@
+mod common;
+
+use common::{TestResult, component};
 use dekopon_broker_host::{BrokerHostError, StorageRejection};
 use dekopon_provider_sdk::{CommandRunOutcome, provider};
 use dekopon_provider_sdk_testkit::{BrokerHostLimits, Harness, HarnessError, conformance};
 use dekopon_ripgrep_provider::RipgrepProvider;
 use serde_json::json;
-use std::path::PathBuf;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
-fn component() -> PathBuf {
-    std::env::var_os("DEKOPON_PROVIDER_COMPONENT")
-        .expect("DEKOPON_PROVIDER_COMPONENT must point at a freshly built component")
-        .into()
-}
 #[test]
 fn checked_component_conforms_and_command_proposal_preserves_authority() -> TestResult {
-    let path = component();
+    let path = component()?;
     conformance::<RipgrepProvider>(&path)?;
     let manifest = provider::manifest::<RipgrepProvider>()?;
     assert_eq!(manifest.id.as_str(), "ripgrep");
@@ -41,12 +37,12 @@ fn host_limits_and_closed_schema_still_bind() -> TestResult {
     let limits = BrokerHostLimits::default();
     assert_eq!(limits.max_memory_bytes, 64 * 1024 * 1024);
     assert_eq!(limits.max_input_bytes, 1_048_576);
-    let rejected = Harness::<RipgrepProvider>::get(component())
+    let rejected = Harness::<RipgrepProvider>::get(component()?)
         .stdin(b"needle\n".to_vec())
         .call("ripgrep.search", json!({"pattern":"needle","documents":[]}))?;
     assert_eq!(rejected.status, 2);
     assert!(rejected.stdout.is_empty());
-    let failed = Harness::<RipgrepProvider>::get(component())
+    let failed = Harness::<RipgrepProvider>::get(component()?)
         .host_limits(BrokerHostLimits {
             fuel: 1_000,
             ..limits
@@ -61,12 +57,12 @@ fn host_limits_and_closed_schema_still_bind() -> TestResult {
 }
 #[test]
 fn search_runs_without_a_storage_grant_and_search_workspace_is_denied_without_one() -> TestResult {
-    let searched = Harness::<RipgrepProvider>::get(component())
+    let searched = Harness::<RipgrepProvider>::get(component()?)
         .stdin(b"needle\n".to_vec())
         .call("ripgrep.search", json!({"pattern":"needle"}))?;
     assert_eq!(searched.status, 0);
     assert_eq!(searched.stdout, b"needle\n");
-    let denied = Harness::<RipgrepProvider>::get(component()).call(
+    let denied = Harness::<RipgrepProvider>::get(component()?).call(
         "ripgrep.search-workspace",
         json!({"pattern":"needle","paths":["src"]}),
     );
