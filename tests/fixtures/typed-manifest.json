@@ -72,7 +72,7 @@
             "type": "boolean"
           },
           "max_results": {
-            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. When absent, 100, or no limit with `count`.",
+            "description": "Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. No limit when absent.",
             "format": "uint",
             "maximum": 1000,
             "minimum": 1,

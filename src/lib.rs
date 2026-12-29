@@ -47,14 +47,9 @@ impl Capability for Search {
     type Error = error::SearchError;
 
     fn run(input: Self::Input, (): Self::Needs, out: &mut Stdout) -> Result<(), Self::Error> {
-        use std::io::Read as _;
         let query = input.query()?;
-        let mut piped = provider::stdin().ok_or_else(error::no_input)?;
-        let mut first = [0];
-        if piped.read(&mut first).map_err(|_| error::search_failed())? == 0 {
-            return Err(error::no_input());
-        }
-        if search::run(&query, std::io::Cursor::new(first).chain(piped), out)? {
+        let piped = provider::stdin().ok_or_else(error::no_input)?;
+        if search::run(&query, piped, out)? {
             Ok(())
         } else {
             Err(error::no_match())
@@ -144,7 +139,7 @@ mod tests {
             fields["max_results"]["description"]
                 .as_str()
                 .unwrap()
-                .contains("When absent, 100, or no limit with `count`")
+                .contains("No limit when absent")
         );
         let workspace = &manifest.capabilities[1];
         assert_eq!(workspace.id.as_str(), "ripgrep.search-workspace");

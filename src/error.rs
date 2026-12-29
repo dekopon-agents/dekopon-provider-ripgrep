@@ -123,7 +123,7 @@ pub(crate) fn invalid_pattern() -> SearchError {
 pub(crate) fn no_input() -> SearchError {
     SearchError {
         code: Code::USAGE,
-        message: Cow::Borrowed("rg requires nonempty piped stdin"),
+        message: Cow::Borrowed("rg requires piped stdin"),
     }
 }
 
