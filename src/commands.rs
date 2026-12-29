@@ -56,7 +56,7 @@ pub struct Rg {
     /// Show NUM lines before and after each match, 0-200
     #[arg(short = 'C', long, value_name = "NUM", value_parser = context_lines())]
     context: Option<usize>,
-    /// Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text without -c]
+    /// Stop after NUM matches in piped text or in each file, 1-1000
     #[arg(short = 'm', long, value_name = "NUM", value_parser = max_count())]
     max_count: Option<usize>,
     /// Show line numbers
@@ -185,7 +185,7 @@ Options:
   -A, --after-context <NUM>   Show NUM lines after each match, 0-200
   -B, --before-context <NUM>  Show NUM lines before each match, 0-200
   -C, --context <NUM>         Show NUM lines before and after each match, 0-200
-  -m, --max-count <NUM>       Stop after NUM matches in each file, counted as rg -m does, 1-1000 [default: 100 for piped text without -c]
+  -m, --max-count <NUM>       Stop after NUM matches in piped text or in each file, 1-1000
   -n, --line-number           Show line numbers
   -l, --files-with-matches    Print only the paths with at least one match
   -c, --count                 Print only how many lines match, as PATH:N for each file with a match

@@ -24,15 +24,22 @@ fn no_match_is_guest_status_one_not_an_empty_success() {
     assert!(result.stdout.is_empty());
 }
 #[test]
-fn empty_pipe_and_absent_pipe_are_usage_two() {
-    for native in [
-        Native::<RipgrepProvider>::new().stdin(Vec::new()),
-        Native::new(),
+fn an_empty_pipe_is_a_miss_but_a_missing_pipe_is_a_usage_error() {
+    for input in [
+        json!({"pattern":"a"}),
+        json!({"pattern":"a","invert":true}),
+        json!({"pattern":"a","count":true}),
+        json!({"pattern":"a","files_with_matches":true}),
+        json!({"pattern":"a\\nb","multiline":true}),
     ] {
-        let result = native.call("ripgrep.search", &json!({"pattern":"a"}).to_string());
-        assert_eq!(result.status, 2);
+        let result = run(input.clone(), b"");
+        assert_eq!((result.status, result.stderr.trim()), (1, ""), "{input}");
         assert!(result.stdout.is_empty());
     }
+    let result = Native::<RipgrepProvider>::new().call("ripgrep.search", r#"{"pattern":"a"}"#);
+    assert_eq!(result.status, 2);
+    assert_eq!(result.stderr.trim_end(), "rg requires piped stdin");
+    assert!(result.stdout.is_empty());
 }
 #[test]
 fn context_invert_and_fixed_match_stream_text() {
@@ -220,7 +227,7 @@ fn a_pattern_that_does_not_build_is_told_every_cause_and_never_echoed() {
         format!("{}secret{}", "(".repeat(65), ")".repeat(65)),
         r"secret\w{1000}".to_owned(),
     ] {
-        let result = run(json!({"pattern":pattern}), b"x\n");
+        let result = run(json!({"pattern":pattern}), b"");
         assert_eq!((result.status, result.stdout.as_slice()), (2, &b""[..]));
         assert_eq!(
             result.stderr.trim_end(),
@@ -230,10 +237,14 @@ fn a_pattern_that_does_not_build_is_told_every_cause_and_never_echoed() {
 }
 
 #[test]
-fn piped_lines_stop_at_a_hundred_by_default_and_a_count_does_not() {
+fn piped_lines_and_counts_are_limited_only_by_explicit_max_results() {
     let text = b"needle\n".repeat(1_500);
     for (input, expected) in [
-        (json!({"pattern":"needle"}), b"needle\n".repeat(100)),
+        (json!({"pattern":"needle"}), text.clone()),
+        (
+            json!({"pattern":"needle","max_results":100}),
+            b"needle\n".repeat(100),
+        ),
         (json!({"pattern":"needle","count":true}), b"1500\n".to_vec()),
         (
             json!({"pattern":"needle","count":true,"max_results":100}),

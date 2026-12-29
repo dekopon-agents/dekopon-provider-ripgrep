@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_PATTERN_BYTES: usize = 4_096;
 pub(crate) const MAX_CONTEXT_LINES: usize = 200;
-pub(crate) const DEFAULT_MAX_RESULTS: usize = 100;
 pub(crate) const MAX_RESULTS: usize = 1_000;
 pub(crate) const MAX_GLOBS: usize = 64;
 pub(crate) const MAX_GLOB_BYTES: usize = 1_024;
@@ -61,7 +60,7 @@ pub struct SearchInput {
     pub(crate) invert: bool,
     #[serde(default)]
     pub(crate) context: Context,
-    /// Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. When absent, 100, or no limit with `count`.
+    /// Stop after this many matches, counted as ripgrep -m counts them: matching lines, or under multiline possibly each occurrence (a match spanning lines counts once). Context lines never count. No limit when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 1, max = 1000))]
     pub(crate) max_results: Option<usize>,
@@ -174,9 +173,7 @@ impl SearchInput {
             multiline: self.multiline,
             invert: self.invert,
             context: self.context,
-            max_results: self
-                .max_results
-                .or((output != Output::Count).then_some(DEFAULT_MAX_RESULTS)),
+            max_results: self.max_results,
             line_number: self.line_number,
             output,
             globs: Override::empty(),

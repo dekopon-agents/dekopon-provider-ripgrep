@@ -61,9 +61,10 @@ without buffering the complete default-mode input. BOM sniffing, transcoding and
 Binary detection is off for stdin, except that `count` ends a line at a NUL byte as ripgrep does; for workspace files it is ripgrep's: a walked file stops at a
 NUL byte, and a file named as an operand reports a NUL instead of printing its lines. The matcher
 bounds regex nesting to 64, program size to 4 MiB, DFA cache to 2 MiB, and pattern length to 4,096 UTF-8 bytes; PCRE2,
-look-around and backreferences are unavailable. Context is bounded to 200 lines per side,
-`max_results` to 1–1,000 matches as ripgrep `-m` counts them (matching lines, or under `-U`
-possibly each occurrence). The searcher heap limit is 15 MiB: longer records fail cleanly.
+look-around and backreferences are unavailable. Context is bounded to 200 lines per side.
+Neither search sets a match limit by default. An explicit `max_results` takes 1–1,000 matches
+as ripgrep `-m` counts them (matching lines, or under `-U` possibly each occurrence).
+The searcher heap limit is 15 MiB. Longer records fail cleanly.
 **When the `-U` pattern can match a newline, multiline search takes stdin, or each file,
 only under 15 MiB, and fails from there up** because cross-line matching needs the whole input, as with
 ripgrep's multiline mode. A `-U` pattern that cannot match a newline is searched line by line under
@@ -72,8 +73,8 @@ the 15 MiB line limit, reads past 15 MiB, and prints what native rg prints. Over
 not parse is named too); it never emits
 input or a JSON envelope as an error.
 
-A match exits 0; valid no-match exits 1 as a guest exit, not a host failure; absent or zero-byte
-required stdin, malformed usage, and any workspace path that failed exit 2. A closed stdout reader
+A match exits 0. No match, including an empty pipe, is guest exit 1. Missing required stdin,
+malformed usage, and any workspace path that failed exit 2. A closed stdout reader
 exits 141 and supersedes other provider errors. SDK `Failure` currently writes an empty line to stderr for valid no-match; it
 never includes the pattern or stdin bytes. Fuel exhaustion, deadline, and memory traps remain host
 failures, not guest statuses. The broker still audits and authorizes the proposal; a streamed

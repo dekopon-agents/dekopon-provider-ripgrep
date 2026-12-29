@@ -57,8 +57,8 @@ fn chunked_reader_preserves_line_order_without_a_value_result() {
 }
 
 #[test]
-fn zero_byte_reader_and_no_reader_are_usage_exits() {
-    for stdin in [Some(Box::new(io::empty()) as Box<dyn Read>), None] {
+fn an_empty_reader_is_a_miss_and_no_reader_is_a_usage_error() {
+    for (stdin, status) in [(Some(Box::new(io::empty()) as Box<dyn Read>), 1), (None, 2)] {
         let exit = invoke_native::<RipgrepProvider>(
             "ripgrep.search",
             &json!({"pattern":"needle"}).to_string(),
@@ -67,7 +67,7 @@ fn zero_byte_reader_and_no_reader_are_usage_exits() {
                 stdout: Box::new(io::sink()),
             },
         );
-        assert_eq!(exit.status, 2);
+        assert_eq!(exit.status, status);
     }
 }
 
