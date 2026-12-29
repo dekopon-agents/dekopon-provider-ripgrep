@@ -60,7 +60,8 @@ impl Capability for Search {
 impl Capability for SearchWorkspace {
     type Provider = RipgrepProvider;
     const NAME: &'static str = "search-workspace";
-    const DESCRIPTION: &'static str = "Search files and directories in the conversation's workspace by path, read-only, with ripgrep's path-mode output";
+    const DESCRIPTION: &'static str =
+        "Search workspace files by path or list their names with --files, read-only";
     const EFFECT: EffectKind = EffectKind::ReadOnly;
     const RISK: RiskLevel = RiskLevel::Low;
     type Input = input::WorkspaceInput;
@@ -148,10 +149,12 @@ mod tests {
         let schema = &workspace.input_schema;
         let fields = &schema["properties"];
         assert_eq!(schema["additionalProperties"], false);
-        assert_eq!(schema["required"], serde_json::json!(["paths", "pattern"]));
+        assert_eq!(schema["required"], serde_json::json!(["paths"]));
+        assert_eq!(fields["files"]["type"], "boolean");
+        assert!(cap.input_schema["properties"].get("files").is_none());
         assert!(fields.get("documents").is_none());
         assert_eq!(fields["pattern"]["minLength"], 0);
-        assert_eq!(fields["paths"]["minItems"], 1);
+        assert!(fields["paths"].get("minItems").is_none());
         assert_eq!(fields["paths"]["items"]["minLength"], 1);
         assert!(fields["max_results"].get("default").is_none());
         assert_eq!(fields["globs"]["maxItems"], 64);

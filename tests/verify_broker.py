@@ -337,6 +337,12 @@ def main():
         broker = Broker(home)
         try:
             recorded_rows(broker, home, REFERENCE)
+            listing = next(row for row in REFERENCE["rows"] if row["argv"] == ["--files"])
+            stdout, response = broker.run(listing["argv"], stdin="é\r\nignored".encode(), early=1)
+            outcome = invoked(response)
+            assert outcome["capability"] == "ripgrep.search-workspace", response
+            assert (stdout, status_of(outcome["result"])) == (listing["stdout"].encode(), listing["status"]), response
+            print("rg --files lists the workspace while the pipe stays open")
             stdout, response = broker.run(["needle", "src/a.rs"], stdin=b"needle from stdin\n")
             assert invoked(response)["capability"] == "ripgrep.search-workspace", response
             assert stdout == b"needle one\n", (stdout, response)

@@ -112,12 +112,12 @@
     },
     {
       "id": "ripgrep.search-workspace",
-      "description": "Search files and directories in the conversation's workspace by path, read-only, with ripgrep's path-mode output",
+      "description": "Search workspace files by path or list their names with --files, read-only",
       "effect": "read-only",
       "risk": "Low",
       "inputSchema": {
         "additionalProperties": false,
-        "description": "Search files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted.",
+        "description": "Search or list files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted.",
         "properties": {
           "case": {
             "default": "sensitive",
@@ -158,6 +158,10 @@
           "count": {
             "default": false,
             "description": "Print how many lines match in each file that has any, instead of the lines, as rg -c does. Not with `files_with_matches`.",
+            "type": "boolean"
+          },
+          "files": {
+            "description": "List paths without reading file contents, as rg --files does. Omit the pattern.",
             "type": "boolean"
           },
           "files_with_matches": {
@@ -210,16 +214,15 @@
             "type": "boolean"
           },
           "paths": {
-            "description": "Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot. A path with `*`, `?` or `[…]` that names nothing is expanded as Bash does it, one level for each `/`.",
+            "description": "Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot. A path with `*`, `?` or `[…]` that names nothing is expanded as Bash does it, one level for each `/`.\nAn empty array lists the workspace root with `files`. A search requires at least one path.",
             "items": {
               "minLength": 1,
               "type": "string"
             },
-            "minItems": 1,
             "type": "array"
           },
           "pattern": {
-            "description": "One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.",
+            "description": "Required for search. One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.",
             "maxLength": 4096,
             "minLength": 0,
             "type": "string"
@@ -230,8 +233,7 @@
           }
         },
         "required": [
-          "paths",
-          "pattern"
+          "paths"
         ],
         "type": "object"
       }

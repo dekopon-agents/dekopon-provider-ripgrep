@@ -31,6 +31,7 @@ pub(crate) enum Refusal {
     PatternTooLong {
         bytes: usize,
     },
+    NoPattern,
     NoPaths,
     EmptyPath,
     Context {
@@ -60,6 +61,9 @@ impl fmt::Display for Refusal {
                 f,
                 "rg: the pattern is {bytes} bytes; the most allowed is {MAX_PATTERN_BYTES}"
             ),
+            Self::NoPattern => {
+                f.write_str("rg: supply a pattern to search or set files to true to list paths")
+            }
             Self::NoPaths => f.write_str("rg: paths is empty; it takes at least 1 path"),
             Self::EmptyPath => {
                 f.write_str("rg: a PATH is empty; name a file or directory, or . for the workspace")
@@ -140,6 +144,13 @@ pub(crate) fn search_failed() -> SearchError {
         message: Cow::Borrowed(
             "search failed: a line, the lines kept for -B or -C, or -U input, exceeds the 15 MiB search limit, or a reader failed; the rest of the input was not searched",
         ),
+    }
+}
+
+pub(crate) fn write_failed(error: std::io::Error) -> SearchError {
+    SearchError {
+        code: Code::new("search-failed").exiting(2),
+        message: Cow::Owned(format!("rg: cannot write output: {error}")),
     }
 }
 
