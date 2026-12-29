@@ -1,4 +1,4 @@
-use crate::error::SearchError;
+use crate::error::{Refusal, SearchError};
 use crate::glob;
 use crate::input::{
     CaseMode, Context, MAX_CONTEXT_LINES, MAX_RESULTS, SearchInput, SearchMode, WorkspaceInput,
@@ -13,13 +13,14 @@ use dekopon_provider_sdk::provider::{Proposal, Usage};
     name = "rg",
     version,
     about = "Search piped text, or files and directories in the workspace, with ripgrep's matchers",
-    after_help = "With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,\nor a pattern for some in one directory, as in `rg -n todo src/*.rs`.\n-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.",
+    override_usage = "rg [OPTIONS] <PATTERN> [PATH]...\n       rg --files [OPTIONS] [PATH]...",
+    after_help = "With a PATTERN and no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.\nEach other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,\nor a pattern for some in one directory, as in `rg -n todo src/*.rs`.\n-g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.\nWith --files, every positional argument is a PATH, as in `rg --files src -g '*.rs'`. With no PATH, it lists the workspace even with piped text.",
     args_override_self = true
 )]
 pub struct Rg {
     /// A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
-    #[arg(value_name = "PATTERN")]
-    pattern: String,
+    #[arg(value_name = "PATTERN", required_unless_present = "files")]
+    pattern: Option<String>,
     /// A workspace file or directory to search, or a pattern with *, ? or [...]; - is the piped text
     #[arg(value_name = "PATH")]
     paths: Vec<String>,
@@ -62,6 +63,9 @@ pub struct Rg {
     /// Show line numbers
     #[arg(short = 'n', long)]
     line_number: bool,
+    /// List file paths without reading file contents or taking a pattern
+    #[arg(long)]
+    files: bool,
     /// Print only the paths with at least one match
     #[arg(short = 'l', long, overrides_with = "count")]
     files_with_matches: bool,
@@ -83,10 +87,13 @@ fn max_count() -> RangedU64ValueParser<usize> {
 }
 
 pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepProvider>, Usage> {
-    if rg.paths == ["-"] {
+    if rg.files {
+        if let Some(first) = rg.pattern.take() {
+            rg.paths.insert(0, first);
+        }
+    } else if rg.paths == ["-"] {
         rg.paths.clear();
-    }
-    if rg.paths.iter().any(|path| path == "-") {
+    } else if rg.paths.iter().any(|path| path == "-") {
         return Err(Usage::new(
             "rg: - (the piped text) cannot be searched together with workspace paths",
         ));
@@ -107,9 +114,10 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
         before: rg.before_context.or(rg.context).unwrap_or(0),
         after: rg.after_context.or(rg.context).unwrap_or(0),
     };
-    if !rg.paths.is_empty() {
+    if rg.files || !rg.paths.is_empty() {
         return Ok(Proposal::to::<SearchWorkspace>(WorkspaceInput {
             paths: rg.paths,
+            files: rg.files,
             pattern: rg.pattern,
             mode,
             case,
@@ -137,7 +145,9 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
         return Err(Usage::new(SearchError::refused(&refusals).to_string()));
     }
     Ok(Proposal::to::<Search>(SearchInput {
-        pattern: rg.pattern,
+        pattern: rg
+            .pattern
+            .ok_or_else(|| Usage::new(Refusal::NoPattern.to_string()))?,
         mode,
         case,
         word: rg.word_regexp,
@@ -159,18 +169,20 @@ mod tests {
     use serde_json::{Value, json};
 
     const AFTER_HELP: &str = "\
-With no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.
+With a PATTERN and no PATH, or PATH -, rg searches the text piped into it, as in `cat notes | rg -i todo`; to search the workspace, add a dot, as in `rg PATTERN .`.
 Each other PATH is a file or directory in the conversation's workspace, as in `rg -n todo src/`,
 or a pattern for some in one directory, as in `rg -n todo src/*.rs`.
 -g picks files at any depth, as in `rg -c todo src -g '*.rs' -g '!tests'`; a directory it leaves out is not read.
+With --files, every positional argument is a PATH, as in `rg --files src -g '*.rs'`. With no PATH, it lists the workspace even with piped text.
 ";
     const HELP: &str = "\
 Search piped text, or files and directories in the workspace, with ripgrep's matchers
 
 Usage: rg [OPTIONS] <PATTERN> [PATH]...
+       rg --files [OPTIONS] [PATH]...
 
 Arguments:
-  <PATTERN>  A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
+  [PATTERN]  A Rust regex, or a literal string with -F, up to 4096 bytes; '' matches every line
   [PATH]...  A workspace file or directory to search, or a pattern with *, ? or [...]; - is the piped text
 
 Options:
@@ -187,6 +199,7 @@ Options:
   -C, --context <NUM>         Show NUM lines before and after each match, 0-200
   -m, --max-count <NUM>       Stop after NUM matches in piped text or in each file, 1-1000
   -n, --line-number           Show line numbers
+      --files                 List file paths without reading file contents or taking a pattern
   -l, --files-with-matches    Print only the paths with at least one match
   -c, --count                 Print only how many lines match, as PATH:N for each file with a match
   -g, --glob <GLOB>           Search only files that match GLOB, or with !GLOB leave them out; repeatable, the last match wins
@@ -270,7 +283,7 @@ Options:
             stdout,
             stderr,
             status,
-        } = command(&[], true)
+        } = command(&[], false)
         else {
             panic!("usage")
         };
@@ -278,7 +291,7 @@ Options:
         assert_eq!(stdout, "");
         assert!(stderr.starts_with(
             "error: the following required arguments were not provided:\n  <PATTERN>\n\n\
-             Usage: rg <PATTERN> [PATH]...\n\nFor more information, try '--help'.\n\n"
+             Usage: rg [OPTIONS] <PATTERN> [PATH]...\n       rg --files [OPTIONS] [PATH]...\n\nFor more information, try '--help'.\n\n"
         ));
         assert!(stderr.contains("Usage: rg [OPTIONS] <PATTERN> [PATH]..."));
         assert!(stderr.contains("-m, --max-count <NUM>"));
@@ -288,6 +301,7 @@ Options:
     fn unsupported_flags_and_out_of_range_counts_are_usage_two() {
         for (words, named) in [
             (&["-t", "rust", "alpha", "src"][..], "-t"),
+            (&["--files", "--hidden"], "--hidden"),
             (&["alpha", "src", "-g"], "--glob <GLOB>"),
             (&["--iglob", "*.rs", "alpha"], "--iglob"),
             (&["--count-matches", "alpha"], "--count-matches"),
@@ -467,6 +481,25 @@ Options:
                     .unwrap()
                     .extend(expected.as_object().unwrap().clone());
                 assert_eq!(input, full, "{words:?}");
+            }
+        }
+    }
+    #[test]
+    fn files_proposes_only_workspace_paths_even_with_a_pipe() {
+        for piped in [false, true] {
+            for (words, paths) in [
+                (&["--files"][..], json!([])),
+                (&["src", "--files", "docs"], json!(["src", "docs"])),
+                (
+                    &["--files", "--", "--files", "-g"],
+                    json!(["--files", "-g"]),
+                ),
+            ] {
+                let (capability, input) = proposed(words, piped);
+                assert_eq!(capability, "ripgrep.search-workspace");
+                assert_eq!(input["paths"], paths);
+                assert_eq!(input["files"], true);
+                assert!(input.get("pattern").is_none());
             }
         }
     }

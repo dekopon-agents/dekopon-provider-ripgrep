@@ -331,6 +331,140 @@
       ],
       "stdout": "needle noeol\n",
       "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "src"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\nsrc/bin.dat\nsrc/empty.txt\nsrc/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files"
+      ],
+      "stdout": "docs/c.md\ndocs/noeol.md\nsrc/B.rs\nsrc/a.rs\nsrc/bin.dat\nsrc/empty.txt\nsrc/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "."
+      ],
+      "stdout": "./docs/c.md\n./docs/noeol.md\n./src/B.rs\n./src/a.rs\n./src/bin.dat\n./src/empty.txt\n./src/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "src",
+        "docs"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\nsrc/bin.dat\nsrc/empty.txt\nsrc/sub/b.rs\ndocs/c.md\ndocs/noeol.md\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "nonexist",
+        "src/a.rs"
+      ],
+      "stdout": "src/a.rs\n",
+      "status": 2,
+      "stderr": "rg: nonexist: not-found\n"
+    },
+    {
+      "argv": [
+        "--files",
+        "src",
+        "-g",
+        "*.rs"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\nsrc/sub/b.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "-g",
+        "!src"
+      ],
+      "stdout": "docs/c.md\ndocs/noeol.md\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "-g",
+        "*.none"
+      ],
+      "stdout": "",
+      "status": 1
+    },
+    {
+      "argv": [
+        "--files",
+        "src/empty.txt"
+      ],
+      "stdout": "src/empty.txt\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "src/bin.dat"
+      ],
+      "stdout": "src/bin.dat\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        ".dotfile"
+      ],
+      "stdout": ".dotfile\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "-g",
+        ".dotfile"
+      ],
+      "stdout": ".dotfile\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "src",
+        "-g",
+        "*.rs",
+        "-g",
+        "!sub"
+      ],
+      "stdout": "src/B.rs\nsrc/a.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "src/a.rs",
+        "-g",
+        "*.md"
+      ],
+      "stdout": "src/a.rs\n",
+      "status": 0
+    },
+    {
+      "argv": [
+        "--files",
+        "-",
+        "src/a.rs"
+      ],
+      "stdout": "<stdin>\nsrc/a.rs\n",
+      "status": 0
     }
   ]
 }

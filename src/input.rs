@@ -78,15 +78,24 @@ pub struct SearchInput {
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[schemars(
-    description = "Search files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted."
+    description = "Search or list files and directories in the conversation's workspace by path, read-only. Paths name workspace entries; no file contents or documents are accepted."
 )]
 pub struct WorkspaceInput {
     /// Workspace paths searched in order: a file is searched, a directory is walked depth-first in byte order of name, skipping names that start with a dot. A path with `*`, `?` or `[…]` that names nothing is expanded as Bash does it, one level for each `/`.
-    #[schemars(length(min = 1), inner(length(min = 1)))]
+    /// An empty array lists the workspace root with `files`. A search requires at least one path.
+    #[schemars(inner(length(min = 1)))]
     pub(crate) paths: Vec<String>,
-    /// One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.
-    #[schemars(length(min = 0, max = 4096))]
-    pub(crate) pattern: String,
+    /// List paths without reading file contents, as rg --files does. Omit the pattern.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) files: bool,
+    /// Required for search. One Rust-regex pattern or fixed literal, 0–4096 UTF-8 bytes. An empty pattern matches every line. PCRE2 look-around and backreferences are unsupported.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "supplied_pattern"
+    )]
+    #[schemars(with = "String", length(min = 0, max = 4096))]
+    pub(crate) pattern: Option<String>,
     #[serde(default)]
     pub(crate) mode: SearchMode,
     #[serde(default)]
@@ -118,6 +127,13 @@ pub struct WorkspaceInput {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 64), inner(length(max = 1024)))]
     pub(crate) globs: Vec<String>,
+}
+
+// A listing omits the field. A supplied pattern must be a string, even when empty.
+fn supplied_pattern<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
 }
 
 /// What is printed for the lines that match.
@@ -157,7 +173,6 @@ pub(crate) struct Query<'a> {
     pub(crate) max_results: Option<usize>,
     pub(crate) line_number: bool,
     pub(crate) output: Output,
-    pub(crate) globs: Override,
 }
 
 impl SearchInput {
@@ -176,16 +191,15 @@ impl SearchInput {
             max_results: self.max_results,
             line_number: self.line_number,
             output,
-            globs: Override::empty(),
         }
         .validated(refusals)
     }
 }
 
 impl WorkspaceInput {
-    pub(crate) fn query(&self) -> Result<Query<'_>, SearchError> {
+    pub(crate) fn query(&self) -> Result<(Option<Query<'_>>, Override), SearchError> {
         let mut refusals = Vec::new();
-        if self.paths.is_empty() {
+        if !self.files && self.paths.is_empty() {
             refusals.push(Refusal::NoPaths);
         }
         if self.paths.iter().any(String::is_empty) {
@@ -193,8 +207,31 @@ impl WorkspaceInput {
         }
         let output = Output::new(self.files_with_matches, self.count, &mut refusals);
         let globs = glob::overrides(&self.globs, &mut refusals);
-        Query {
-            pattern: &self.pattern,
+        if self.files {
+            for (clash, other) in [
+                (self.pattern.is_some(), "pattern"),
+                (self.files_with_matches, "-l (files_with_matches)"),
+                (self.count, "-c (count)"),
+            ] {
+                if clash {
+                    refusals.push(Refusal::Clash {
+                        one: "--files",
+                        other,
+                    });
+                }
+            }
+            return if refusals.is_empty() {
+                Ok((None, globs))
+            } else {
+                Err(SearchError::refused(&refusals))
+            };
+        }
+        let Some(pattern) = &self.pattern else {
+            refusals.push(Refusal::NoPattern);
+            return Err(SearchError::refused(&refusals));
+        };
+        let query = Query {
+            pattern,
             mode: self.mode,
             case: self.case,
             word: self.word,
@@ -205,9 +242,9 @@ impl WorkspaceInput {
             max_results: self.max_results,
             line_number: self.line_number,
             output,
-            globs,
         }
-        .validated(refusals)
+        .validated(refusals)?;
+        Ok((Some(query), globs))
     }
 }
 

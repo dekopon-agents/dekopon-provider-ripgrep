@@ -14,6 +14,7 @@ const LIST_ENTRIES: u32 = 1_024;
 
 pub trait Pool {
     type File;
+    fn kind(&self, path: &str) -> Result<EntryKind, StorageError>;
     fn open(&self, path: &str) -> Result<Self::File, StorageError>;
     fn read_at(
         &self,
@@ -26,6 +27,14 @@ pub trait Pool {
 
 impl Pool for Storage<Workspace> {
     type File = File;
+    fn kind(&self, path: &str) -> Result<EntryKind, StorageError> {
+        self.stat(path)?
+            .map(|stat| stat.kind)
+            .ok_or_else(|| StorageError {
+                path: path.to_owned(),
+                failure: Failure::NotFound,
+            })
+    }
     fn open(&self, path: &str) -> Result<File, StorageError> {
         Self::open(self, path)
     }
@@ -42,22 +51,29 @@ pub fn search<P: Pool, W: Write>(
     pool: &P,
     out: W,
 ) -> Result<(), SearchError> {
-    let query = input.query()?;
+    let (query, globs) = input.query()?;
+    let action = match query {
+        Some(query) => Action::Search(Box::new(Engine::new(&query, out)?)),
+        None => Action::Files(out),
+    };
     let mut walk = Walk {
         pool,
-        engine: Engine::new(&query, out)?,
-        globs: query.globs,
+        action,
+        globs,
         many: false,
         matched: false,
         errors: Vec::new(),
     };
+    if input.paths.is_empty() {
+        walk.directory("", "").map_err(error::write_failed)?;
+    }
     let mut paths = Vec::new();
     for path in &input.paths {
         paths.extend(walk.expand(path));
     }
     walk.many = paths.len() > 1;
     for path in &paths {
-        walk.operand(path).map_err(|_| error::search_failed())?;
+        walk.operand(path).map_err(error::write_failed)?;
     }
     if !walk.errors.is_empty() {
         Err(error::paths_failed(walk.errors))
@@ -68,9 +84,14 @@ pub fn search<P: Pool, W: Write>(
     }
 }
 
+enum Action<W> {
+    Search(Box<Engine<W>>),
+    Files(W),
+}
+
 struct Walk<'a, P, W> {
     pool: &'a P,
-    engine: Engine<W>,
+    action: Action<W>,
     globs: Override,
     many: bool,
     matched: bool,
@@ -101,7 +122,7 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
         let Err(StorageError {
             failure: Failure::NotFound | Failure::NotADirectory | Failure::NameTooLong,
             ..
-        }) = self.pool.open(&lookup(path))
+        }) = self.pool.kind(&lookup(path))
         else {
             return as_typed;
         };
@@ -155,12 +176,9 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
     }
 
     fn exists(&mut self, path: &str) -> bool {
-        match self.pool.open(&lookup(path)) {
-            Ok(_) => !path.ends_with('/'),
-            Err(StorageError {
-                failure: Failure::IsADirectory,
-                ..
-            }) => true,
+        match self.pool.kind(&lookup(path)) {
+            Ok(EntryKind::File) => !path.ends_with('/'),
+            Ok(EntryKind::Directory) => true,
             Err(error) => {
                 self.unless_absent(path, &error.failure);
                 false
@@ -177,17 +195,20 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
 
     fn operand(&mut self, shown: &str) -> io::Result<()> {
         let lookup = lookup(shown);
-        match self.pool.open(&lookup) {
-            Ok(file) => self.file(shown, self.many, BinaryDetection::convert(0), file),
-            Err(StorageError {
-                failure: Failure::IsADirectory,
-                ..
-            }) => self.directory(shown, &lookup),
-            Err(error) => {
-                self.fail(shown, &error.failure);
-                Ok(())
+        if matches!(self.action, Action::Files(_)) {
+            if shown == "-" {
+                return self.file("<stdin>", &lookup, true);
+            }
+            match self.pool.kind(&lookup) {
+                Ok(EntryKind::Directory) => return self.directory(shown, &lookup),
+                Ok(EntryKind::File) => {}
+                Err(error) => {
+                    self.fail(shown, &error.failure);
+                    return Ok(());
+                }
             }
         }
+        self.file(shown, &lookup, true)
     }
 
     fn directory(&mut self, shown: &str, lookup: &str) -> io::Result<()> {
@@ -212,17 +233,14 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
                     Match::None if entry.name.starts_with('.') => continue,
                     Match::None | Match::Whitelist(_) => {}
                 }
-                let child = if shown.ends_with('/') {
+                let child = if shown.is_empty() || shown.ends_with('/') {
                     format!("{shown}{}", entry.name)
                 } else {
                     format!("{shown}/{}", entry.name)
                 };
                 match entry.stat.kind {
                     EntryKind::Directory => self.directory(&child, &child_lookup)?,
-                    EntryKind::File => match self.pool.open(&child_lookup) {
-                        Ok(file) => self.file(&child, true, BinaryDetection::quit(0), file)?,
-                        Err(error) => self.fail(&child, &error.failure),
-                    },
+                    EntryKind::File => self.file(&child, &child_lookup, false)?,
                 }
             }
             match page.next_cursor {
@@ -232,13 +250,34 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
         }
     }
 
-    fn file(
-        &mut self,
-        shown: &str,
-        prefix: bool,
-        binary: BinaryDetection,
-        file: P::File,
-    ) -> io::Result<()> {
+    fn file(&mut self, shown: &str, lookup: &str, operand: bool) -> io::Result<()> {
+        let engine = match &mut self.action {
+            Action::Files(out) => {
+                writeln!(out, "{shown}")?;
+                self.matched = true;
+                return Ok(());
+            }
+            Action::Search(engine) => engine,
+        };
+        let file = match self.pool.open(lookup) {
+            Ok(file) => file,
+            Err(StorageError {
+                failure: Failure::IsADirectory,
+                ..
+            }) if operand => {
+                return self.directory(shown, lookup);
+            }
+            Err(error) => {
+                self.fail(shown, &error.failure);
+                return Ok(());
+            }
+        };
+        let prefix = self.many || !operand;
+        let binary = if operand {
+            BinaryDetection::convert(0)
+        } else {
+            BinaryDetection::quit(0)
+        };
         let reader = Reader {
             pool: self.pool,
             file,
@@ -247,7 +286,7 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
             at: 0,
             end: false,
         };
-        match self.engine.search(shown, prefix, binary, reader) {
+        match engine.search(shown, prefix, binary, reader) {
             Ok(matched) => self.matched |= matched,
             Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Err(error),
             Err(error) => match error.get_ref().and_then(|inner| inner.downcast_ref()) {
@@ -275,6 +314,7 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
             Failure::Changed => "changed",
             Failure::Io => "io",
         };
+        let shown = if shown.is_empty() { "." } else { shown };
         self.errors.push(format!("rg: {shown}: {failure}"));
     }
 }

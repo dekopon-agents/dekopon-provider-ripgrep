@@ -79,6 +79,16 @@ fn failed(path: &str, failure: Failure) -> StorageError {
 
 impl Pool for Tree {
     type File = Vec<u8>;
+    fn kind(&self, path: &str) -> Result<EntryKind, StorageError> {
+        let key = Self::key(path)?;
+        if self.0.contains_key(&key) {
+            Ok(EntryKind::File)
+        } else if self.is_dir(&key) {
+            Ok(EntryKind::Directory)
+        } else {
+            Err(failed(path, self.missing(&key)))
+        }
+    }
     fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
         let key = Self::key(path)?;
         match self.0.get(&key) {
@@ -138,16 +148,21 @@ impl Pool for Tree {
     }
 }
 
-/// A tree that notes each directory listed and each file opened.
+/// A tree that records metadata lookups, directory listings, file opens and reads.
 struct Counting(Tree, RefCell<Vec<String>>);
 
 impl Pool for Counting {
     type File = Vec<u8>;
+    fn kind(&self, path: &str) -> Result<EntryKind, StorageError> {
+        self.1.borrow_mut().push(format!("kind {path}"));
+        self.0.kind(path)
+    }
     fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
         self.1.borrow_mut().push(format!("open {path}"));
         self.0.open(path)
     }
     fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
+        self.1.borrow_mut().push("read".to_owned());
         self.0.read_at(file, offset, max)
     }
     fn list(&self, dir: &str, cursor: Option<&str>) -> Result<Listing, StorageError> {
@@ -257,6 +272,102 @@ fn every_row_matches(table: &serde_json::Value) -> TestResult {
                 "rg {words:?}"
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn files_lists_walked_named_and_expanded_paths_without_opening_or_reading() -> TestResult {
+    let tree = Counting(
+        Tree::new(&[
+            ("src/é.rs", b"one\r\ntwo"),
+            ("src/sub/data", b"\0"),
+            ("--files", b""),
+        ]),
+        RefCell::default(),
+    );
+    for (words, expected) in [
+        (&["--files"][..], "--files\nsrc/sub/data\nsrc/é.rs\n"),
+        (&["--files", "src/é.rs"], "src/é.rs\n"),
+        (&["--files", "src/*/data"], "src/sub/data\n"),
+        (&["--files", "--", "--files"], "--files\n"),
+    ] {
+        assert_eq!(rg(&tree, words)?, (expected.to_owned(), String::new(), 0));
+    }
+    let calls = tree.1.into_inner();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("open ") && call != "read"),
+        "{calls:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn files_stops_when_output_closes() -> TestResult {
+    let tree = Counting(Tree::reference()?, RefCell::default());
+    let input =
+        serde_json::from_value(serde_json::json!({"files": true, "paths": ["docs", "src"]}))?;
+    let error = search(&input, &tree, &mut [][..]).unwrap_err();
+    assert!(error.to_string().contains("cannot write output"), "{error}");
+    assert!(!tree.1.into_inner().iter().any(|call| call.contains("src")));
+    Ok(())
+}
+
+#[test]
+fn files_refuses_match_output_flags_and_invalid_paths_and_globs() -> TestResult {
+    for (words, expected) in [
+        (
+            &["--files", "-l"][..],
+            "rg: --files and -l (files_with_matches) cannot be used together\n",
+        ),
+        (
+            &["-c", "--files", "src"],
+            "rg: --files and -c (count) cannot be used together\n",
+        ),
+        (
+            &["--files", "", "-g", "["],
+            "rg: a PATH is empty; name a file or directory, or . for the workspace\nrg: error parsing glob '[': unclosed character class; missing ']'\n",
+        ),
+    ] {
+        assert_eq!(
+            rg(&Tree::reference()?, words)?,
+            (String::new(), expected.to_owned(), 2)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_workspace_requires_either_a_pattern_or_files() -> TestResult {
+    for (extra, named) in [
+        (
+            serde_json::json!({"paths": [], "files": true, "pattern": null}),
+            "string",
+        ),
+        (
+            serde_json::json!({"paths": [], "files": true, "hidden": true}),
+            "hidden",
+        ),
+    ] {
+        let error = serde_json::from_value::<WorkspaceInput>(extra).unwrap_err();
+        assert!(error.to_string().contains(named), "{error}");
+    }
+    for (input, message) in [
+        (
+            serde_json::json!({"paths": ["src"]}),
+            "rg: supply a pattern to search or set files to true to list paths",
+        ),
+        (
+            serde_json::json!({"paths": [], "pattern": "", "files": true}),
+            "rg: --files and pattern cannot be used together",
+        ),
+    ] {
+        let input: WorkspaceInput = serde_json::from_value(input)?;
+        let error = search(&input, &Tree::reference()?, Vec::new()).unwrap_err();
+        assert_eq!(error.code().status().get(), 2);
+        assert_eq!(error.to_string(), message);
     }
     Ok(())
 }
@@ -557,11 +668,14 @@ fn a_failure_while_a_pattern_is_expanded_is_told() -> TestResult {
     struct Refusing(Tree);
     impl Pool for Refusing {
         type File = Vec<u8>;
-        fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
+        fn kind(&self, path: &str) -> Result<EntryKind, StorageError> {
             match path {
                 "crates/c/README.md" => Err(failed(path, Failure::PermissionDenied)),
-                _ => self.0.open(path),
+                _ => self.0.kind(path),
             }
+        }
+        fn open(&self, path: &str) -> Result<Vec<u8>, StorageError> {
+            self.0.open(path)
         }
         fn read_at(&self, file: &Vec<u8>, offset: u64, max: u32) -> Result<Vec<u8>, StorageError> {
             self.0.read_at(file, offset, max)
