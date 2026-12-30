@@ -11,7 +11,9 @@ makes no network call.
 These steps add it to Dekopon's [starter](https://github.com/dekopon-agents/dekopon#try-it). Run them in
 the directory `render.py` made. They need Dekopon 0.134.0 or later.
 
-1. Download the plugin and check it.
+1. Choose one way to install ripgrep.
+
+   **Local file.** Download the plugin and check it.
 
    ```sh
    cd providers
@@ -23,18 +25,19 @@ the directory `render.py` made. They need Dekopon 0.134.0 or later.
    cd ..
    ```
 
-   For a broker that stays up, [install](https://dekopon-agents.github.io/providers/ship/#install)
-   `ghcr.io/dekopon-agents/provider-ripgrep` by digest instead, with
-   `providerSet: {lockPath: providers.lock.yaml, storePath: store}` in place of `providers:`.
-
-2. In `broker.yaml`, add this under `providers:`
+   In `broker.yaml`, add this under `providers:`
 
    ```yaml
      - providers/ripgrep-provider.wasm
    ```
 
-   and this under `capabilities:`, with its indentation. `ripgrep.search` is piped text and needs nothing
-   more. `ripgrep.search-workspace` is the files.
+   **By digest.** [Install](https://dekopon-agents.github.io/providers/ship/#install)
+   `ghcr.io/dekopon-agents/provider-ripgrep` in your full `providers.yaml`, keeping the starter's
+   `cli-probe`. In `broker.yaml`, replace the entire `providers:` list with
+   `providerSet: {lockPath: providers.lock.yaml, storePath: store}`.
+
+2. For either install, add this under `capabilities:` in `broker.yaml`, with its indentation.
+   `ripgrep.search` is piped text and needs nothing more. `ripgrep.search-workspace` is the files.
 
    ```yaml
      ripgrep:
@@ -73,10 +76,23 @@ the directory `render.py` made. They need Dekopon 0.134.0 or later.
    and nothing else. Change both: it can also run `rg`,
    starting with `rg --help`.
 
-5. Check the files, start the broker and the gateway as the starter shows, and ask.
+5. Check the install.
+
+   **Local file**
 
    ```sh
    dekopon-brokerd check broker.yaml
+   ```
+
+   **By digest.** Use a private check directory separate from the live `store`.
+
+   ```sh
+   dekopon-brokerd check broker.yaml --provider-set providers.yaml --store check-store
+   ```
+
+   Start the broker and the gateway as the starter shows, and ask.
+
+   ```sh
    dekopon-gatewayd fauxlack post --from alice --in dalice 'Run: printf "one\ntwo\n" | rg -n two'
    ```
 
