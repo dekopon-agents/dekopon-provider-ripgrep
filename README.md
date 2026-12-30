@@ -11,9 +11,7 @@ makes no network call.
 These steps add it to Dekopon's [starter](https://github.com/dekopon-agents/dekopon#try-it). Run them in
 the directory `render.py` made. They need Dekopon 0.134.0 or later.
 
-1. Choose one way to install ripgrep.
-
-   **Local file.** Download the plugin and check it.
+1. Download the plugin and check it.
 
    ```sh
    cd providers
@@ -25,19 +23,14 @@ the directory `render.py` made. They need Dekopon 0.134.0 or later.
    cd ..
    ```
 
-   In `broker.yaml`, add this under `providers:`
+2. In `broker.yaml`, keep the local-only `cli-probe` and its grants. Add this under `providers:`
 
    ```yaml
      - providers/ripgrep-provider.wasm
    ```
 
-   **By digest.** [Install](https://dekopon-agents.github.io/providers/ship/#install)
-   `ghcr.io/dekopon-agents/provider-ripgrep` in your full `providers.yaml`, keeping the starter's
-   `cli-probe`. In `broker.yaml`, replace the entire `providers:` list with
-   `providerSet: {lockPath: providers.lock.yaml, storePath: store}`.
-
-2. For either install, add this under `capabilities:` in `broker.yaml`, with its indentation.
-   `ripgrep.search` is piped text and needs nothing more. `ripgrep.search-workspace` is the files.
+   Add this under `capabilities:`, with its indentation. `ripgrep.search` is piped text and needs nothing
+   more. `ripgrep.search-workspace` is the files.
 
    ```yaml
      ripgrep:
@@ -76,18 +69,10 @@ the directory `render.py` made. They need Dekopon 0.134.0 or later.
    and nothing else. Change both: it can also run `rg`,
    starting with `rg --help`.
 
-5. Check the install.
-
-   **Local file**
+5. Check the files.
 
    ```sh
    dekopon-brokerd check broker.yaml
-   ```
-
-   **By digest.** Use a private check directory separate from the live `store`.
-
-   ```sh
-   dekopon-brokerd check broker.yaml --provider-set providers.yaml --store check-store
    ```
 
    Start the broker and the gateway as the starter shows, and ask.
@@ -95,6 +80,18 @@ the directory `render.py` made. They need Dekopon 0.134.0 or later.
    ```sh
    dekopon-gatewayd fauxlack post --from alice --in dalice 'Run: printf "one\ntwo\n" | rg -n two'
    ```
+
+**Managed brokers.** Use this path only if every provider is available from a registry.
+Skip the local Wasm steps and [install](https://dekopon-agents.github.io/providers/ship/#install)
+`ghcr.io/dekopon-agents/provider-ripgrep` by digest in your full `providers.yaml`.
+Keep your broker's `providerSet` and use the ripgrep capabilities, storage and Cedar grant above
+for your principal and agent.
+Use a private `check-store` directory separate from the live store.
+
+```sh
+mkdir -m 700 check-store
+dekopon-brokerd check broker.yaml --provider-set providers.yaml --store check-store
+```
 
 ## Where it differs from rg
 
