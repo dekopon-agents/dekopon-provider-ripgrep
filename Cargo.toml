@@ -6,7 +6,7 @@ version = "0.10.0"
 edition = "2024"
 rust-version = "1.98.1"
 license = "MIT OR Apache-2.0"
-description = "Streaming ripgrep-compatible search over piped stdin for Dekopon"
+description = "Ripgrep-compatible search of piped text and workspace files for Dekopon"
 repository = "https://github.com/dekopon-agents/dekopon-provider-ripgrep"
 publish = false
 

@@ -129,14 +129,12 @@ pub struct WorkspaceInput {
     pub(crate) globs: Vec<String>,
 }
 
-// A listing omits the field. A supplied pattern must be a string, even when empty.
 fn supplied_pattern<'de, D: serde::Deserializer<'de>>(
     input: D,
 ) -> Result<Option<String>, D::Error> {
     String::deserialize(input).map(Some)
 }
 
-/// What is printed for the lines that match.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Output {
     Lines,

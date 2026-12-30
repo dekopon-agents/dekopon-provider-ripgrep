@@ -6,7 +6,7 @@ use dekopon_provider_sdk::provider::{Code, Failure};
 use crate::input::{MAX_CONTEXT_LINES, MAX_GLOB_BYTES, MAX_GLOBS, MAX_PATTERN_BYTES, MAX_RESULTS};
 use crate::search::{REGEX_NEST_LIMIT, REGEX_PROGRAM_BYTES};
 
-/// Local search failure. Its message may name a path or a glob, never the pattern or searched text.
+// The message may name a path or a glob, never the pattern or the searched text.
 #[derive(Debug)]
 pub struct SearchError {
     code: Code,
@@ -25,8 +25,6 @@ impl Failure for SearchError {
     }
 }
 
-/// One part of the input that is refused. It carries sizes and names, and a glob that does not parse,
-/// never the pattern or a path.
 pub(crate) enum Refusal {
     PatternTooLong {
         bytes: usize,
@@ -92,7 +90,6 @@ impl fmt::Display for Refusal {
 }
 
 impl SearchError {
-    /// Every refused part, one sentence a line.
     pub(crate) fn refused(refusals: &[Refusal]) -> Self {
         let only_clashes = refusals
             .iter()

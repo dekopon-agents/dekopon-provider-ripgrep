@@ -13,13 +13,12 @@ use std::io::{self, Read, Write};
 pub(crate) const REGEX_PROGRAM_BYTES: usize = 4 * 1024 * 1024;
 const DFA_CACHE_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const REGEX_NEST_LIMIT: u32 = 64;
-/// The most one line, the lines kept for context, or a `-U` input may take. Past 15552 KiB the
-/// searcher's line buffer grows once more, to about 31 MiB, and a large pattern then runs out of the
-/// host's default 64 MiB of memory. The README, SECURITY.md and both refusals name this number.
+// Past 15552 KiB the searcher's line buffer grows once more, to about 31 MiB, and a large pattern
+// then runs out of the host's default 64 MiB of memory. Both refusals name this number.
 const SEARCH_LIMIT_BYTES: usize = 15 * 1024 * 1024;
-/// The size the searcher's line buffer starts at.
+// The size the searcher's line buffer starts at.
 const KEPT_BYTES: usize = 64 * 1024;
-/// How far past a `-U` match ripgrep looks when it counts the matches in it.
+// ripgrep's own look-ahead when it counts the matches in a `-U` match.
 const LOOK_AHEAD_BYTES: usize = 128;
 
 pub(crate) struct Engine<W> {
@@ -74,18 +73,16 @@ impl<W: Write> Engine<W> {
     }
 }
 
-/// Piped text. The searcher rescans the lines it keeps for `-B` after every read, so once those
-/// outgrow [`KEPT_BYTES`], a pipe's small reads would spend the host's fuel on them, and a read waits
-/// to fill the buffer. Any other read returns what has arrived, so a match prints while the writer is
-/// still open.
+// The searcher rescans the lines it keeps for `-B` after every read, so a pipe's small reads would
+// spend the host's fuel on them. Past [`KEPT_BYTES`] a read waits to fill the buffer; until then it
+// returns what has arrived, so a match prints while the writer is still open.
 struct Piped<R> {
     reader: R,
     before: usize,
-    /// Bytes in the last whole run of `before` lines, and in the run being read: together, at least
-    /// the lines kept.
+    // Bytes in the last whole run of `before` lines, and in the run being read: together, at least
+    // the lines kept.
     previous: usize,
     current: usize,
-    /// Lines in the run being read.
     lines: usize,
 }
 
@@ -154,8 +151,7 @@ impl<W: Write> FileSink<'_, W> {
         Ok(())
     }
 
-    /// What `-c` adds for one match: its line, or, when a `-U` pattern can span lines, each match in
-    /// them, as ripgrep counts.
+    // As ripgrep counts: the line, or each match in it when a `-U` pattern can span lines.
     fn counted(&self, searcher: &Searcher, mat: &SinkMatch<'_>) -> io::Result<u64> {
         if !searcher.multi_line_with_matcher(self.matcher) {
             return Ok(1);
@@ -220,8 +216,8 @@ impl<W: Write> Sink for FileSink<'_, W> {
         let binary = finish.binary_byte_offset();
         let out = &mut self.printer.out;
         if self.printer.output == Output::Count {
-            // A walked file stops at its first NUL byte, so its count would be short: as in ripgrep,
-            // it has none and does not match.
+            // ripgrep stops a walked file at its first NUL byte and gives it no count, because the
+            // count would be short.
             self.matched &= !(quit && binary.is_some());
             if self.matched {
                 if self.prefix {
@@ -266,7 +262,7 @@ pub(crate) fn run<R: Read, W: Write>(
         current: 0,
         lines: 0,
     };
-    // Lines are printed whatever bytes they hold. ripgrep counts a NUL byte as the end of a line.
+    // ripgrep counts a NUL byte as the end of a line.
     let binary = match query.output {
         Output::Lines | Output::Paths => BinaryDetection::none(),
         Output::Count => BinaryDetection::convert(0),
@@ -327,7 +323,6 @@ mod tests {
     use crate::input::SearchInput;
     use std::collections::VecDeque;
 
-    /// A pipe whose writer stays open: a read past what has arrived would wait for ever.
     struct Open(VecDeque<Vec<u8>>);
 
     impl Read for Open {
@@ -345,7 +340,6 @@ mod tests {
         }
     }
 
-    /// What prints before `rg` waits for the writer, and whether it finished without waiting.
     fn early(input: serde_json::Value, chunks: &[&[u8]]) -> (String, bool) {
         let input: SearchInput = serde_json::from_value(input).expect("valid input");
         let query = input.query().expect("valid query");

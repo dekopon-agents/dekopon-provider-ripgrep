@@ -138,7 +138,7 @@ pub(crate) fn propose(mut rg: Rg, stdin_piped: bool) -> Result<Proposal<RipgrepP
             "rg: nothing was piped in; with no PATH, rg searches the text piped into it; to search the workspace, add a dot, as in `rg PATTERN .`",
         ));
     }
-    // Piped text has no path to match, so the globs change nothing; ripgrep still refuses a bad one.
+    // Piped text has no path to match, and ripgrep still refuses a bad glob.
     let mut refusals = Vec::new();
     glob::overrides(&rg.glob, &mut refusals);
     if !refusals.is_empty() {
