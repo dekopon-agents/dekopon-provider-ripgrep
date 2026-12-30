@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.16.0] - 2026-12-30
+
+- Show how to install ripgrep and run a first search in Dekopon (#39)
+
+## [0.15.0] - 2026-12-29
+
+- feat: list workspace files with rg --files (#38)
+
+## [0.14.0] - 2026-12-29
+
+- Stream all piped rg matches and treat an empty pipe as no match (#37)
+
+## [0.13.0] - 2026-12-28
+
+- Propagate ripgrep integration setup failures to the calling tests (#36)
+
+## [0.12.0] - 2026-12-27
+
+- Build both rg search proposals directly from parsed options (#35)
+
+## [0.11.0] - 2026-12-26
+
+- `rg PATTERN` with nothing piped in says how to search the workspace (#34)
+- Release from main, without a pull request (#33)
+
 ## [0.10.0] - 2026-12-25
 
 ### Added
