@@ -98,7 +98,6 @@ struct Walk<'a, P, W> {
     errors: Vec<String>,
 }
 
-/// The workspace path that `shown` names.
 fn lookup(shown: &str) -> String {
     shown
         .split('/')
@@ -108,8 +107,6 @@ fn lookup(shown: &str) -> String {
 }
 
 impl<P: Pool, W: Write> Walk<'_, P, W> {
-    /// The paths Bash would pass for `path`: itself, or, when it names nothing and has a pattern in it,
-    /// every path the pattern matches, in byte order.
     fn expand(&mut self, path: &str) -> Vec<String> {
         let as_typed = vec![path.to_owned()];
         let parts = path
@@ -149,7 +146,6 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
         if found.is_empty() { as_typed } else { found }
     }
 
-    /// Adds each name in `dir` that `pattern` matches; before a `/`, only the directories.
     fn names(&mut self, dir: &str, pattern: &NamePattern, slash: bool, found: &mut Vec<String>) {
         let lookup = lookup(dir);
         let mut cursor = None;
@@ -186,7 +182,6 @@ impl<P: Pool, W: Write> Walk<'_, P, W> {
         }
     }
 
-    /// While a pattern is expanded, a path that is not there is no match; any other failure is told.
     fn unless_absent(&mut self, shown: &str, failure: &Failure) {
         if !matches!(failure, Failure::NotFound | Failure::NotADirectory) {
             self.fail(shown, failure);

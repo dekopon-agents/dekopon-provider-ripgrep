@@ -1,11 +1,7 @@
-//! The `-g` globs, and the patterns in a `PATH`.
-
 use crate::error::Refusal;
 use crate::input::{MAX_GLOB_BYTES, MAX_GLOBS};
 use ignore::overrides::{Override, OverrideBuilder};
 
-/// ripgrep's own matcher for `-g`, over paths from the workspace root. Every glob it refuses is added
-/// to `refusals`.
 pub(crate) fn overrides(globs: &[String], refusals: &mut Vec<Refusal>) -> Override {
     if globs.len() > MAX_GLOBS {
         refusals.push(Refusal::TooManyGlobs { count: globs.len() });
@@ -27,17 +23,13 @@ pub(crate) fn overrides(globs: &[String], refusals: &mut Vec<Refusal>) -> Overri
     })
 }
 
-/// One name of a `PATH`, between slashes, with a Bash pattern in it.
 #[derive(Debug)]
 pub(crate) struct NamePattern(Vec<Part>);
 
 #[derive(Debug)]
 enum Part {
-    /// `*`
     Any,
-    /// `?`
     One,
-    /// `[…]`
     Class {
         negated: bool,
         ranges: Vec<(char, char)>,
@@ -46,7 +38,6 @@ enum Part {
 }
 
 impl NamePattern {
-    /// `None` when `text` has no `*`, `?` or `[…]`, so that it names only itself.
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let mut parts = Vec::new();
         let mut rest = text;
@@ -71,7 +62,7 @@ impl NamePattern {
             .then_some(Self(parts))
     }
 
-    /// As in Bash, only a pattern that starts with a dot matches a name that does.
+    // As in Bash, only a pattern that starts with a dot matches a name that does.
     pub(crate) fn matches(&self, name: &str) -> bool {
         let Self(parts) = self;
         if name.starts_with('.') && !matches!(parts.first(), Some(Part::Char('.'))) {
@@ -79,7 +70,6 @@ impl NamePattern {
         }
         let name = name.chars().collect::<Vec<_>>();
         let (mut part, mut at) = (0, 0);
-        // Where to go on when a part does not match: after the last `*`, which takes one more.
         let mut star = None;
         while at < name.len() {
             match parts.get(part) {
@@ -117,12 +107,10 @@ impl Part {
     }
 }
 
-/// The class after a `[` and what follows its `]`; `None` when it is not closed.
 fn class(text: &str) -> Option<(Part, &str)> {
     let inner = text.strip_prefix(['!', '^']);
     let negated = inner.is_some();
     let inner = inner.unwrap_or(text);
-    // A `]` that comes first is one of the characters.
     let first = inner.chars().next()?.len_utf8();
     let end = first + inner[first..].find(']')?;
     let mut ranges = Vec::new();
@@ -149,7 +137,7 @@ mod tests {
         "1", "[a", "[id]", "]", "a", "a-b", "a]", "ab", "abab.rs", "b", "é", ".a",
     ];
 
-    /// What Bash 5.3 expands each pattern to in a directory of those files.
+    // What Bash 5.3 expands each pattern to in a directory of those files.
     #[test]
     fn a_name_matches_as_in_bash() {
         for (pattern, expected) in [

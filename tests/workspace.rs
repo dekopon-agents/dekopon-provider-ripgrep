@@ -148,7 +148,6 @@ impl Pool for Tree {
     }
 }
 
-/// A tree that records metadata lookups, directory listings, file opens and reads.
 struct Counting(Tree, RefCell<Vec<String>>);
 
 impl Pool for Counting {
@@ -193,7 +192,6 @@ fn rg<P: Pool>(tree: &P, words: &[&str]) -> TestResult<(String, String, u8)> {
     Ok((String::from_utf8(out)?, stderr, status))
 }
 
-/// `rg` over piped text.
 fn piped(text: &str, words: &[&str]) -> TestResult<(String, String, u8)> {
     let outcome = provider::command::<RipgrepProvider>(&argv(words), true);
     let CommandRunOutcome::Proposed {
@@ -419,7 +417,6 @@ fn a_late_nul_in_a_walked_file_prints_rg_warning_line_and_an_early_one_skips_it(
         rg(&tree, &["needle", "w/early.txt"])?.0,
         "binary file matches (found \"\\0\" byte around offset 1)\n"
     );
-    // ripgrep gives a walked file no count when it stops at a NUL byte, and a named file its whole one.
     for (words, expected, code) in [
         (&["-c", "needle", "w"][..], "w/ok.txt:1\n", 0),
         (&["-c", "needle", "w", "-g", "late.txt"], "", 1),
@@ -720,7 +717,6 @@ fn globs_past_a_limit_and_every_bad_glob_are_named_with_status_two() -> TestResu
             rg(&Tree::reference()?, &words)?,
             (String::new(), expected.to_owned(), 2)
         );
-        // Piped text has no path to match, and a bad glob is still refused, as ripgrep does.
         let words = [&["needle"], globs].concat();
         let CommandRunOutcome::Failed { error } =
             provider::command::<RipgrepProvider>(&argv(&words), true)

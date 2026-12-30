@@ -16,10 +16,8 @@ pub use pool::{Pool, search};
 
 pub(crate) const COMMAND_WORD: &str = "rg";
 
-/// The single typed provider implementation.
 pub struct RipgrepProvider;
 
-/// Search piped stdin.
 pub struct Search;
 
 pub struct SearchWorkspace;

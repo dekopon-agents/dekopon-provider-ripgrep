@@ -163,7 +163,6 @@ fn an_inverted_empty_pattern_matches_nothing() {
 
 #[test]
 fn each_refused_part_of_typed_input_is_named_with_its_value_and_limit() {
-    // Two-byte letters: the limit counts bytes.
     let long = "\u{e9}".repeat(2_049);
     for (input, expected) in [
         (
